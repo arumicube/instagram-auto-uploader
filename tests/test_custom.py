@@ -132,16 +132,23 @@ def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
 
     from uploader import custom, themes
 
-    assert set(themes.ACTIVE) <= set(custom.SKELETONS)
+    for key in themes.ACTIVE:
+        story, skeleton = custom.story_for(key, {})
+        assert story.startswith("3. 재미") and skeleton.startswith("# 이 게시물의 뼈대")
     seen = []
     monkeypatch.setattr(custom, "call_claude", lambda p, cfg: seen.append(p) or json.dumps(_script()))
-    custom.research("주제", {"command": ["claude"]}, attempts=1, skeleton=custom.SKELETONS["basics"])
-    assert "이 게시물의 뼈대 (길치봇 동화 한 화" in seen[0] and seen[0].index("뼈대") < seen[0].index("# 출력")
+    story, skeleton = custom.story_for("basics", {})
+    custom.research("주제", {"command": ["claude"]}, attempts=1, skeleton=skeleton, story=story)
+    assert "막장 드라마 한 화" in seen[0] and seen[0].index("뼈대") < seen[0].index("# 출력")
+    assert "{story}" not in seen[0] and "3. 재미 — 막장 드라마처럼" in seen[0]
 
 
-def test_explainer_prompt_tells_a_gilchi_story():
+def test_story_style_follows_config_and_news_stays_factual():
     from uploader import custom
 
-    assert "동화" in custom.CONTENT_PROMPT and "어느 날" in custom.EXPLAINER
-    assert "지어내는 건 길치봇의 이야기뿐" in custom.CONTENT_PROMPT  # 사실은 바꾸지 않는다
-    assert custom.SKELETONS["basics"] is custom.EXPLAINER
+    assert custom.story_for("slam", {"story": "동화"}) == (custom.FAIRY, custom.EXPLAINER_FAIRY)
+    assert custom.story_for("basics", {"story": "드라마"}) == (custom.DRAMA, custom.EXPLAINER_DRAMA)
+    assert custom.story_for("basics", {"story": "없는말투"})[0] is custom.DRAMA  # 모르는 값은 기본(드라마)
+    assert custom.story_for("news", {"story": "드라마"}) == (custom.PLAIN, custom.NEWS)  # 실존 회사가 나오는 소식은 이야기로 꾸미지 않는다
+    for text in (custom.FAIRY, custom.DRAMA):
+        assert "과학 사실·숫자·출처는 실제 그대로" in text and "실존 인물·회사·제품" in text
