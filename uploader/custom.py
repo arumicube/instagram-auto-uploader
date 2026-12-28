@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-import tempfile
 from pathlib import Path
 from typing import Any
 
-from .caption import EN_RULE, CaptionError, call_claude, parse_json
+from .browser import launch, tempdir
+from .caption import ACCOUNT_RULES, BRAND, EN_RULE, CaptionError, call_claude, check_script, parse_json, style_problems
 from .cards.render import FONTS, SIZE, render
 
 log = logging.getLogger("uploader")
@@ -26,15 +26,36 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
 # 주제
 {topic}
 
+{account_rules}
+
 # 할 일
 1. 웹 검색으로 최신·정확한 사실을 모은다. 출처가 확인된 내용만 쓴다. 불확실하면 빼거나 "확인되지 않음"이라고 쓴다.
-2. 슬라이드 {n_min}~{n_max}장. 1장은 표지(한 줄 제목 + 부제), 마지막 장은 저장해 두고 다시 볼 한 장 요약(체크리스트·명령어·순서)
-   또는 출처. 표지 제목은 스크롤을 멈추는 훅이되 이 게시물의 결론이 제목 안에서 느껴지게 (무엇이 어떻게 됐는지·반전이 글자 안에).
-   좋은 예: "참고문헌 12개, 전부 가짜였다" / 나쁜 예: "충격적인 사실", "개발자 필수 도구" (내용 없는 호기심 낚시·과장 금지).
-   저장할 이유가 있게: 읽고 끝나는 소개보다 바로 따라 쓸 수 있는 것(명령어·프롬프트·설정·단계·비교)을 원고에 넣는다.
-3. 한 장에 한 가지 메시지지만 내용은 꽉 채운다: points 장은 lead 한두 문장 + 항목 3~4개(머리말 + 구체적인 설명:
-   숫자·예시·비교·"그래서 뭐가 달라지나"). 빈말·반복 금지. 한 항목 설명 80자 이내.
-4. 캡션: 첫 줄 훅 → 핵심 3~5줄 → 출처 표기 → 공유 한 줄(이 내용이 필요할 구체적인 사람에게 보내라는 말, 예: "PR 리뷰에 지친 팀원에게 보내 주세요") → 영어 요약({en_rule}) → 해시태그 딱 5개(검색 키워드는 본문 문장에)(관련성 높은 것만). 1500자 이내. 이모지 3개 이하.
+2. 슬라이드 {n_min}~{n_max}장. 한 편 전체가 질문 하나에 답하는 짧은 이야기가 되게 한다
+   (궁금증 → 답 → 왜 그런지 → 그래서 로봇에겐? → 한 장 요약). 장마다 메시지는 딱 하나, 3초 안에 읽히게.
+   장 종류(type)를 섞어 쓴다. 같은 type을 두 장 연달아 쓰지 않고, points 는 한 편에 많아야 1장.
+   - cover: 표지. 결론이나 반전이 느껴지는 궁금한 한 줄(22자 이내) + 부제 한 줄. points 는 빈 배열.
+     좋은 예: "차에서 찍은 전봇대가 기울었다?" / 나쁜 예: "충격적인 사실", "로봇 기초 정리" (내용 없는 낚시·과장 금지).
+   - quiz: 독자가 맞혀 보는 질문 + 보기 2~3개(각 15자 이내). 바로 다음 장은 반드시 answer.
+   - answer: 정답(value, 15자 이내) + 이유 한두 문장(body, 60자 이내).
+   - statement: 이 편의 핵심 문장 하나를 크게(title, 25자 이내) + 덧붙임(body, 60자 이내) + 위의 작은 말(eyebrow, 10자 이내).
+   - vs: 두 가지 비교. left·right 각각 head(10자 이내) + body(두 줄, 줄마다 15자 이내, 줄 사이 \\n) + 아래 한 줄 결론(body, 없으면 null).
+   - steps: 과정 3~4단계. head 15자 이내, body 20자 이내.
+   - stat: 공식 자료에 있는 숫자가 이야기의 핵심일 때만.
+   - points: 항목 2~3개 정리가 꼭 필요할 때만 (head + 40자 이내 body).
+   - summary: 마지막 장. items 3개(각 30자 이내) + try(독자가 휴대폰 등으로 직접 해 볼 수 있는 것, 없으면 null)
+     + next(다음 편 예고, 없으면 null) + source(1차 출처).
+   장마다 강조할 말 한 곳만 [[ ]]로 감싼다 (캡션에는 쓰지 않는다).
+3. 재미 — 동화처럼: 한 편은 계정 마스코트 '길치봇'(자꾸 길을 잃는 작은 로봇)이 주인공인 짧은 동화 한 화(話)다.
+   길치봇이 어느 날 일상에서 이상한 일을 겪고 → 궁금해하고 → 답을 알아내고 → 한 뼘 자라는 이야기로 장과 장을 잇는다.
+   - 장면은 머릿속에 바로 그려지게: 언제·어디서·무엇을 하다가 (예: "어느 날 길치봇은 차를 타고 가며 창밖 전봇대를 찍었어요").
+   - 내레이션은 동화체 '~했어요', 길치봇의 대사는 따옴표로 짧게 한두 번 (예: "어? 전봇대가 왜 누웠지?").
+     독자에게 말을 거는 문장(예: "여러분도 본 적 있죠?")을 한 번쯤 섞는다.
+   - 지어내는 건 길치봇의 이야기뿐이다. 과학 사실·숫자·출처는 실제 그대로 쓰고, 이야기 때문에 사실을 바꾸거나 부풀리지 않는다.
+     실존 인물·회사·제품을 이야기 속 등장인물로 만들지 않는다.
+   - 교과서 문장·용어 나열 금지. 새 전문 용어는 한 편에 3개까지, 이야기 속에서 처음 나올 때 쉬운 말로 풀어 준다.
+   - 예시는 머릿속에 바로 그려지는 단순한 것으로 고른다 (곧은 전봇대가 기울어 보임, 파노라마에서 친구가 늘어남).
+     회전·복잡한 움직임처럼 상상하기 어려운 예시는 피하고, 독자가 겪어 봤을 법한 경험을 먼저 꺼낸다.
+4. 캡션: 첫 줄 훅 → 동화체로 이야기 두세 문장(이번 화에서 길치봇에게 일어난 일) → 핵심 3~5줄 → 출처 표기 → 공유 한 줄(이 내용이 필요할 구체적인 사람에게 보내라는 말, 예: "로봇청소기가 자꾸 헤매서 답답한 가족에게 보내 주세요") → 영어 요약({en_rule}) → 해시태그 딱 5개(검색 키워드는 본문 문장에)(관련성 높은 것만). 1500자 이내. 이모지 3개 이하.
 5. 실제 화면(shots, 0~2개): 글로만 설명하기보다 진짜 화면을 보여 주는 게 나은 경우(도구·기능·레포·공식 발표)에만.
    로그인 없이 열리는 https 공개 페이지 중 네가 실제로 열어 본 것만: 공식 문서의 해당 기능 부분, 깃허브 레포, 릴리스 노트,
    공식 블로그 글. 페이지 윗부분이 찍히므로 그 내용이 맨 위에 나오는 주소(가능하면 #앵커)로. 뉴스 기사·남의 사진·SNS 게시물은 안 됨.
@@ -46,12 +67,20 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
    (예: 전력 사용량 stat → "power plant night", 데이터 센터 이야기 → "server racks"). 표지·마지막 장 제외, 연달아 두 장 금지,
    표지 사진과 다른 장면으로. 같은 조건(사람·로고·제품·뉴스 장면 금지). 어울리는 장이 없으면 하나도 넣지 않는다.
 
+{skeleton}
+
 # 출력 (JSON 하나만)
 {{"title": "게시물 제목(관리용)",
   "slides": [
-    {{"type": "cover", "title": "표지 제목", "subtitle": "부제 한 줄", "points": ["이 게시물에서 다룰 것 3~5개, 각 25자 이내"]}},
-    {{"type": "points", "title": "슬라이드 제목", "lead": "한두 문장 또는 null", "items": [{{"head": "굵은 머리말", "body": "설명"}}]}},
-    {{"type": "stat", "title": "슬라이드 제목", "value": "큰 숫자나 짧은 말", "label": "무엇의 값인지", "body": "설명", "photo": "power plant night"}}
+    {{"type": "cover", "title": "표지 제목", "subtitle": "부제 한 줄", "points": []}},
+    {{"type": "quiz", "title": "질문", "choices": ["보기", "보기", "보기"]}},
+    {{"type": "answer", "value": "정답", "body": "이유"}},
+    {{"type": "statement", "eyebrow": "작은 말", "title": "핵심 문장", "body": "덧붙임"}},
+    {{"type": "vs", "title": "비교 제목", "left": {{"head": "A", "body": "첫 줄\\n둘째 줄"}}, "right": {{"head": "B", "body": "첫 줄\\n둘째 줄"}}, "body": "한 줄 결론 또는 null"}},
+    {{"type": "steps", "title": "제목", "steps": [{{"head": "단계", "body": "짧은 설명"}}]}},
+    {{"type": "points", "title": "제목", "lead": "한 문장 또는 null", "items": [{{"head": "머리말", "body": "설명"}}]}},
+    {{"type": "stat", "title": "제목", "value": "큰 숫자", "label": "무엇의 값인지", "body": "설명"}},
+    {{"type": "summary", "title": "한 장 요약 제목", "items": ["요약"], "try": "직접 해 보기 또는 null", "next": "다음 편 또는 null", "source": "1차 출처"}}
   ],
   "sources": ["출처 언론사·기관명"],
   "shots": [{{"url": "https://...", "head": "화면 제목(20자 이내)", "caption": "이 화면에서 볼 것 한 줄", "after": 2}}],
@@ -84,6 +113,36 @@ DESIGN_PROMPT = """아래 디자인 지침을 따르는 디자이너로서, 주�
 {{"plan": "디자인 계획 요약 3~5줄", "slides": ["<!doctype html>...", "..."]}}"""
 
 
+# 주제별 기본 뼈대 (롤링 셔터 견본을 사용자가 양식으로 고름, 2026-12-28 · 같은 날 '동화처럼' 요청으로 이야기 흐름을 입힘).
+# 매번 똑같아지지 않게 한두 장은 바꿔도 된다.
+EXPLAINER = """# 이 게시물의 뼈대 (길치봇 동화 한 화. 기본 순서이며, 맞지 않는 장 한두 개는 빼거나 다른 type으로 바꿔도 된다)
+1. cover — 이야기 제목처럼, 길치봇이 겪은 이상한 장면 하나 (예: "차에서 찍은 전봇대가 기울었다?")
+2. statement — 사건 (eyebrow "어느 날"). 언제·어디서 무엇을 하다가 무슨 일이 있었는지 + 길치봇의 짧은 대사
+3. quiz — 길치봇의 궁금증. 왜 그럴까? 보기 3개 (정답 하나, 그럴듯한 오답 둘)
+4. answer — 정답과 한두 문장 이유
+5. statement — 독자도 겪어 본 같은 원리의 장면 (eyebrow "여러분도?". 예: 파노라마에서 친구가 늘어남)
+6. steps 또는 vs — 그 일이 일어나는 과정을 장면처럼 3~4단계, 또는 헷갈리기 쉬운 두 가지 비교 (예: 롤링 셔터 vs 글로벌 셔터)
+7. statement — 이야기의 끝: 길치봇이 깨달은 것과 로봇에겐 왜 중요한지 (eyebrow "그래서 길치봇은")
+8. summary — 오늘 배운 것 + 직접 해 보기 + 다음 화 예고(이야기 제목처럼, 예: "길치봇, 산에서 야호를 외치다") + 1차 출처"""
+NEWS = """# 이 게시물의 뼈대 (로봇 소식 기본 순서. 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
+1. cover — 무엇이 나왔나 한 줄 (회사 발표 기준)
+2. statement — 무엇이 새로운지 (eyebrow "무엇이 새롭나")
+3. steps — 어떻게 움직이는지 3~4단계 (회사가 밝힌 만큼만. 원격 조종인지 밝히지 않았으면 "밝히지 않음")
+4. vs 또는 stat — 전과 무엇이 다른지 (숫자는 공식 자료에 있는 것만, "회사 발표"로 표기)
+5. statement — 왜 중요한지 (eyebrow "왜 중요할까")
+6. statement — SLAM·위치 추정과 연결고리가 분명할 때만 (eyebrow "길치봇 한마디"). 아니면 이 장은 뺀다
+7. summary — 한 장 요약 + 출처(공식 발표 페이지)"""
+PAPER = """# 이 게시물의 뼈대 (논문 해설 기본 순서)
+1. cover — 이 논문이 푼 문제를 일상 말로 한 줄
+2. quiz 또는 statement — 어떤 문제인가 (일상 예시로)
+3. answer 또는 statement — 기존 방법이 어디서 막혔나
+4. steps — 핵심 아이디어 하나를 3~4단계로
+5. stat 또는 vs — 결과 (논문에 있는 숫자만, "저자 보고"로 표기)
+6. statement — 한계 (eyebrow "아직 남은 문제")
+7. summary — 한 장 요약 + 출처(arXiv 번호)"""
+SKELETONS = {"basics": EXPLAINER, "slam": EXPLAINER, "news": NEWS, "paper": PAPER}
+
+
 def _fontface() -> str:
     weights = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black"}
     return "\n".join(f'@font-face {{ font-family: "Pretendard"; font-weight: {w}; src: url("{FONTS.as_uri()}/Pretendard-{n}.woff2"); }}'
@@ -94,16 +153,32 @@ class NothingNew(Exception):
     """원고 Claude가 'SKIP: 이유'로 답함 — 이번 회차에 다룰 새 내용이 없다 (오류 아님)."""
 
 
-def research(topic: str, cfg: dict[str, Any], n_min: int = 4, n_max: int = 8) -> dict[str, Any]:
+def research(topic: str, cfg: dict[str, Any], n_min: int = 4, n_max: int = 8,
+             attempts: int = 2, skeleton: str = "") -> dict[str, Any]:
     run = {**cfg, "command": list(cfg["command"]) + ["--allowedTools", "WebSearch", "WebFetch"],
            "timeout_seconds": max(int(cfg.get("timeout_seconds", 300)), 900)}
-    out = call_claude(CONTENT_PROMPT.format(topic=topic, n_min=n_min, n_max=n_max, en_rule=EN_RULE), run)
-    if out.lstrip().upper().startswith("SKIP"):
-        raise NothingNew(out.strip().split(":", 1)[-1].strip()[:300])
-    data = parse_json(out)
-    if not data.get("slides") or not data.get("caption"):
-        raise CaptionError("원고에 slides 또는 caption이 없음")
-    return data
+    prompt = CONTENT_PROMPT.format(topic=topic, n_min=n_min, n_max=n_max, en_rule=EN_RULE, account_rules=ACCOUNT_RULES,
+                                   skeleton=skeleton)
+    problems: list[str] = []
+    base = prompt
+    for n in range(attempts):
+        out = call_claude(prompt, run)
+        if out.lstrip().upper().startswith("SKIP"):
+            raise NothingNew(out.strip().split(":", 1)[-1].strip()[:300])
+        data = parse_json(out)
+        if not data.get("slides") or not data.get("caption"):
+            raise CaptionError("원고에 slides 또는 caption이 없음")
+        problems = check_script(data)            # 계정 규칙: 어기면 올리지 않는다
+        style = style_problems(data)             # 형식 권장: 한 번 고쳐 보고, 그래도 남으면 경고만
+        if not problems and (not style or n == attempts - 1):
+            if style:
+                log.warning("원고 형식 권장 사항이 남음: %s", ", ".join(style))
+            return data
+        log.warning("원고 다시 씀: %s", ", ".join(problems + style))
+        # 직전 원고를 보여 주고 고치게 한다 (처음부터 다시 조사하지 않게)
+        prompt = (base + "\n\n# 직전 원고\n" + json.dumps(data, ensure_ascii=False)[:12000]
+                  + "\n\n# 직전 원고의 문제 (필요하면 조사를 보태고, 고쳐서 JSON 전체를 다시 출력)\n- " + "\n- ".join(problems + style))
+    raise CaptionError("원고 규칙 검사 실패: " + ", ".join(problems))
 
 
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
@@ -127,7 +202,7 @@ def template_slides(content: dict[str, Any], art: list[str | None] | None = None
     inner = inner or {}
     # 출처 전체는 캡션에 있으니 하단에는 짧게 (예전엔 첫 출처가 모든 장에 잘려 찍혔다)
     foot = "출처는 캡션에" if content.get("sources") else ""
-    c = {"brand": content.get("brand", ""), "report_name": "", "date_label": "", "footnote": foot}
+    c = {"brand": content.get("brand") or BRAND, "report_name": "", "date_label": "", "footnote": foot}
     out = []
     for i, s in enumerate(content["slides"][:10]):
         t = s.get("type")
@@ -141,6 +216,22 @@ def template_slides(content: dict[str, Any], art: list[str | None] | None = None
                                   "teaser": teaser, "kicker": kicker, "art": None if photo else a,
                                   "photo": photo.path.resolve().as_uri() if photo else None,
                                   "photo_credit": photo.credit if photo else None}))
+        elif t in ("statement", "answer"):
+            out.append(("story", {**c, "kind": t, "title": s.get("title", ""), "eyebrow": s.get("eyebrow"),
+                                  "value": s.get("value", ""), "body": s.get("body"), "art": a}))
+        elif t == "quiz":  # 퀴즈는 일러스트 대신 고정 마스코트
+            out.append(("story", {**c, "kind": "quiz", "title": s.get("title", ""),
+                                  "choices": [str(x) for x in s.get("choices") or []][:3], "art": None}))
+        elif t == "vs":
+            out.append(("story", {**c, "kind": "vs", "title": s.get("title", ""), "left": s.get("left") or {},
+                                  "right": s.get("right") or {}, "body": s.get("body"), "art": a}))
+        elif t == "steps":
+            out.append(("story", {**c, "kind": "steps", "title": s.get("title", ""),
+                                  "steps": [x for x in s.get("steps") or [] if isinstance(x, dict)][:4], "art": a}))
+        elif t == "summary":
+            out.append(("story", {**c, "kind": "summary", "title": s.get("title", ""),
+                                  "items": [str(x) for x in s.get("items") or []][:4], "try_it": s.get("try"),
+                                  "next": s.get("next"), "source": s.get("source"), "art": None}))
         elif t == "stat":
             out.append(("story", {**c, "kind": "stat", "title": s.get("title", ""), "value": s.get("value", ""),
                                   "label": s.get("label"), "body": s.get("body"), "art": a, **bg}))
@@ -158,7 +249,11 @@ ART_PROMPT = """너는 인스타그램 카드뉴스 일러스트레이터다. �
 - 장마다 <svg viewBox="0 0 900 {h_cover}"> (표지) 또는 <svg viewBox="0 0 900 {h_body}"> (나머지) 하나.
 - 플랫 스타일, 굵은 둥근 선, 큰 도형 위주. 장면 하나에 요소 4~10개. 너무 복잡하게 그리지 말 것.
 - 색은 이 팔레트만: {palette}. 투명 배경(배경 사각형 금지).
-- 글자(<text>) 금지, 실존 로고·인물 얼굴 금지.
+- 로봇이 나오면 계정 마스코트 '길치봇'으로 그린다: 흰 둥근 사각형 머리, 어두운 얼굴 화면에 동그란 눈 두 개(하나는 빙글빙글),
+  머리 위 안테나, 흰 몸통, 바퀴 두 개. 길치라서 갸웃하거나 헤매는 표정이 어울린다.
+- 원고가 길치봇의 이야기(동화)로 쓰였으면, 그 장의 장면 속에 길치봇을 주인공으로 넣는다 (예: 차창 밖 전봇대를 찍는 길치봇,
+  산 위에서 야호를 외치는 길치봇). 원리 설명 장은 사물 그림 위주로 두고 길치봇은 작게 곁들여도 된다.
+- 글자(<text>) 금지, 실존 로고·인물 얼굴 금지. 실존 로봇 제품이나 캐릭터 로봇의 모습을 따라 그리지 말고 일반적인 모양으로.
 - 쓸 수 있는 태그: svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop.
 - 장 하나당 SVG 4,000자 이내.
 
@@ -220,7 +315,8 @@ def illustrate(content: dict[str, Any], cfg: dict[str, Any], theme: dict[str, st
     t = theme or {}
     palette = ", ".join(f"{k} {v}" for k, v in t.items() if k in ("accent", "ink", "surface", "muted", "paper")) \
         or "accent #6D4AFF, ink #1E1A33, surface #FFFFFF, muted #686285"
-    slides = json.dumps([{k: s.get(k) for k in ("type", "title", "subtitle", "lead", "items", "value", "label")}
+    slides = json.dumps([{k: s.get(k) for k in ("type", "title", "subtitle", "eyebrow", "lead", "body", "items", "value", "label",
+                                              "choices", "left", "right", "steps")}
                          for s in content["slides"][:10]], ensure_ascii=False)
     try:
         data = parse_json(call_claude(ART_PROMPT.format(h_cover=640, h_body=420, palette=palette, slides=slides),
@@ -247,8 +343,8 @@ def free_design(content: dict[str, Any], cfg: dict[str, Any], out_dir: Path) -> 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "design-plan.txt").write_text(str(data.get("plan", "")), encoding="utf-8")
     paths = []
-    with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
-        browser = p.chromium.launch()
+    with sync_playwright() as p, tempdir() as tmp:
+        browser = launch(p)
         # 디자인 HTML은 모델이 쓴 것이므로 네트워크를 막고 렌더링만 한다
         ctx = browser.new_context(viewport={"width": SIZE[0], "height": SIZE[1]}, java_script_enabled=False)
         ctx.route("http*://**", lambda route: route.abort())
@@ -271,7 +367,7 @@ def inner_photo_slots(slides: list[dict[str, Any]], limit: int = 2) -> list[int]
     """안쪽 장 사진 자리: 표지·마지막 장 빼고, 연달아 두 장 안 되게, 최대 limit장."""
     out: list[int] = []
     for i, s in enumerate(slides[:10]):
-        if 0 < i < len(slides) - 1 and s.get("type") != "cover" and s.get("photo") \
+        if 0 < i < len(slides) - 1 and (s.get("type") or "points") in ("points", "stat") and s.get("photo") \
                 and (not out or i - out[-1] > 1) and len(out) < limit:
             out.append(i)
     return out
@@ -281,7 +377,7 @@ def make_topic(topic: str, cfg: dict[str, Any], out_dir: Path, design: str = "te
                theme: dict[str, str] | None = None, kicker: str | None = None,
                topic_key: str | None = None) -> tuple[dict[str, Any], list[Path]]:
     """topic_key(tech·project 등)를 주면 원고의 'shots' 주소를 찍어 '실제 화면' 장으로 끼운다."""
-    content = research(topic, cfg)
+    content = research(topic, cfg, skeleton=SKELETONS.get(topic_key or "", ""))
     (out_dir.parent / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
     if design == "free":
         return content, free_design(content, cfg, out_dir)
@@ -308,7 +404,7 @@ def make_topic(topic: str, cfg: dict[str, Any], out_dir: Path, design: str = "te
         content["photo_credit"] = [{"credit": p.credit, "author": p.author, "page": p.page, "cover": p is photo}
                                   for p in used]
     media = render(template_slides(content, art, kicker, photo, inner), out_dir, theme=theme)
-    if topic_key and content.get("shots"):
+    if topic_key and content.get("shots") and cfg.get("shots", True):
         from . import shots
         try:
             media = shots.insert(content, media, out_dir, topic_key)

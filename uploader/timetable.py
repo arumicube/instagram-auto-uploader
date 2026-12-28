@@ -24,10 +24,11 @@ log = logging.getLogger("uploader")
 
 DAYS = ["월", "화", "수", "목", "금", "토", "일"]
 WEEKDAYS = DAYS[:5]
-EMOJI = {"game": "🎮", "project": "🟦", "market": "📈", "tech": "💜", "career": "🟢"}
+EMOJI = {"news": "🤖", "basics": "🔰", "slam": "🧭", "paper": "📄", "game": "🎮", "project": "🟦", "market": "📈", "tech": "💜", "career": "🟢"}
 # deploy/crontab 의 증시 게시 (자동 승인). 월말 16:40 월간 리포트는 하루 4개에 세지 않아 표 밖 안내로만.
-MARKET = [("07:30", WEEKDAYS, "장 전 브리핑"), ("16:00", WEEKDAYS, "장 마감 시황"), ("09:00", ["토"], "주간 증시 리포트")]
-NOTE = "📈 증시는 크론 자동 게시 · 월말 마지막 거래일 16:40 월간 리포트는 표에 없음 · ⏸ 일시중지 · 📌 단발 예약(7일 안)"
+# 이 계정은 증시를 올리지 않아 비워 둔다. 형식: ("07:30", WEEKDAYS, "장 전 브리핑")
+MARKET: list[tuple[str, list[str], str]] = []
+NOTE = "승인한 것만 올라가요 · ⏸ 일시중지 · 📌 단발 예약(7일 안)"
 PROPS = {"시각": {"title": {}}, **{d: {"rich_text": {}} for d in DAYS}}
 
 
@@ -55,7 +56,7 @@ def grid(plan_rows: list[dict], scheduled: list[tuple[datetime, str, str]], now:
         if status not in ("사용", "일시중지"):
             continue
         cadence = prop_text(pr, "주기")
-        topic = themes.from_ko(prop_text(pr, "주제")) or "tech"
+        topic = themes.from_ko(prop_text(pr, "주제")) or themes.DEFAULT
         label = f"{EMOJI.get(topic, '💜')} {prop_text(pr, '이름')}"
         if status == "일시중지":
             label = f"⏸ {label}"

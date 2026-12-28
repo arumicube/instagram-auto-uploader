@@ -50,7 +50,7 @@ IDEA_PROMPT = """너는 한국 AI·개발 인스타그램 계정의 기획자다
 def specials(start: date, end: date) -> list[tuple[date, str]]:
     """start~end(포함) 사이 특집할 날: (날짜, 특집 이름)."""
     out: dict[date, str] = {}
-    kr = holidays.KR(years=range(start.year, end.year + 1))
+    kr = holidays.KR(years=range(start.year, end.year + 1), language="ko")  # 기기 언어와 상관없이 한국어 이름
     for d, n in kr.items():
         if start <= d <= end:
             for key, special in HOLIDAY_NAMES.items():

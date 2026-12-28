@@ -14,7 +14,22 @@ def _hex(rgb: tuple[int, int, int]) -> str:
     return "#{:02X}{:02X}{:02X}".format(*rgb)
 
 
+DEFAULT = "news"                       # 주제를 모르면 로봇 소식
+ACTIVE = ("news", "basics", "slam", "paper")     # 노션 '주제' 선택지에 보이는 것 (나머지는 원래 계정용, 코드 호환을 위해 남김)
+
 THEMES: dict[str, dict[str, Any]] = {
+    # 로봇 소식: 연한 초록 종이 + 초록
+    "news": {"photo": "green,gray", "ko": "로봇 소식", "notion": "green", "label": "ROBOT NEWS", "bg": (240, 246, 243), "ink": (15, 23, 42),
+             "sub": (90, 106, 128), "card": (255, 255, 255), "accent": (21, 128, 61)},
+    # 로봇 기초(센서·카메라 등 SLAM 전 단계): SLAM 쉽게와 같은 색, 라벨만 다름
+    "basics": {"photo": "blue,black", "ko": "로봇 기초", "notion": "purple", "label": "로봇 기초", "bg": (17, 24, 39), "ink": (241, 245, 249),
+               "sub": (148, 163, 184), "card": (30, 41, 59), "accent": (34, 211, 238)},
+    # SLAM 설명: 짙은 남색 + 하늘색
+    "slam": {"photo": "blue,black", "ko": "SLAM 쉽게", "notion": "blue", "label": "SLAM 쉽게", "bg": (17, 24, 39), "ink": (241, 245, 249),
+             "sub": (148, 163, 184), "card": (30, 41, 59), "accent": (34, 211, 238)},
+    # 논문 해설: 종이색 + 주황
+    "paper": {"photo": "orange,brown", "ko": "논문", "notion": "orange", "label": "PAPER", "bg": (247, 245, 240), "ink": (28, 25, 23),
+              "sub": (112, 105, 100), "card": (255, 255, 255), "accent": (194, 65, 12)},
     # 게임(랩워즈): 따뜻한 크림 + 주황
     "game": {"photo": "orange,yellow,brown", "ko": "게임", "notion": "orange", "label": "GAME", "bg": (243, 235, 221), "ink": (40, 33, 45), "sub": (110, 98, 112),
              "card": (255, 251, 244), "accent": (255, 112, 67)},
@@ -33,7 +48,7 @@ THEMES: dict[str, dict[str, Any]] = {
 }
 
 # 소스 이름(앞부분) → 주제. config의 소스에 topic: 을 적으면 그쪽이 우선.
-SOURCE_TOPIC = {"lab-wars": "game", "agent-office": "project", "market": "market", "topic": "tech",
+SOURCE_TOPIC = {"lab-wars": "game", "agent-office": "project", "market": "market", "topic": DEFAULT, "news": DEFAULT,
                 "tech": "tech", "github-trending": "tech", "career": "career"}
 
 
@@ -53,11 +68,11 @@ def topic_of(source: str, src_cfg: dict[str, Any] | None = None) -> str:
     for prefix, topic in SOURCE_TOPIC.items():
         if source == prefix or source.startswith((prefix + ":", prefix + "-")):
             return topic
-    return "tech"
+    return DEFAULT
 
 
 def get(topic: str) -> dict[str, Any]:
-    return THEMES.get(topic, THEMES["tech"])
+    return THEMES.get(topic, THEMES[DEFAULT])
 
 
 def css(topic: str) -> dict[str, str]:
@@ -65,6 +80,8 @@ def css(topic: str) -> dict[str, str]:
     t = get(topic)
     v = {"paper": _hex(t["bg"]), "surface": _hex(t["card"]), "ink": _hex(t["ink"]), "muted": _hex(t["sub"]),
          "accent": _hex(t["accent"])}
+    if topic in ("slam", "basics"):
+        v.update({"rule": "#334155", "up": "#FBBF24", "down": "#7FA7FF"})
     if topic == "project":  # 어두운 바탕에서 빨강·파랑은 안 보여서 제품 화면 색을 쓴다
         v.update({"rule": "#3A3F63", "up": "#F5C542", "down": "#7FA7FF"})
     return v

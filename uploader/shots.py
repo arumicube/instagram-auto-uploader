@@ -61,10 +61,12 @@ def capture(urls: list[str], out_dir: Path) -> list[Path | None]:
     """페이지 윗부분을 휴대폰 폭(540px, 2배율)으로 찍는다. 실패한 것은 None."""
     from playwright.sync_api import sync_playwright
 
+    from .browser import launch
+
     out_dir.mkdir(parents=True, exist_ok=True)
     res: list[Path | None] = []
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = launch(p)
         ctx = browser.new_context(viewport={"width": 540, "height": 820}, device_scale_factor=2, locale="ko-KR",
                                   color_scheme="light")
         for i, url in enumerate(urls):

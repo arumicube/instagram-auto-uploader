@@ -36,6 +36,79 @@ BANNED = [
 ]
 
 
+BRAND = "길치봇"
+# 계정 공통 원고 규칙 — 카드 원고(custom)와 시리즈 기획(planner) 프롬프트에 함께 들어간다.
+ACCOUNT_RULES = """# 계정 공통 규칙 (길치봇 @gilchi_bot — 다른 지침과 부딪치면 이 규칙이 우선)
+- 독자: 로봇에 관심 있는 일반인. SLAM을 모르는 사람이 대부분이라고 보고 쓴다. 학생·엔지니어는 그다음.
+- 눈높이: 중학생도 따라올 수 있는 문장. 전문 용어는 처음 나올 때 한 줄로 풀고 원어를 괄호에 붙인다. 예: 루프 클로저(loop closure). 수식은 쓰지 않는다.
+- 소식의 근거: 회사·연구소의 공식 발표, 보도자료, 원 논문이 있는 것만. 소문·유출·출처 없는 SNS 글은 다루지 않는다. "세계 최초" 같은 표현은 "회사 발표"라고 밝혀 쓴다.
+- 시연 영상: 로봇이 스스로 움직였는지 사람이 원격 조종했는지는 회사가 밝힌 대로만. 밝히지 않았으면 "밝히지 않음"이라고 쓴다.
+- SLAM 연결: 연결고리가 분명할 때만 잇고 억지로 엮지 않는다. 걷는 동작이나 시뮬레이션 소식에는 SLAM 설명을 붙이지 않는다.
+- SLAM 범위: 설명의 중심은 LiDAR. 카메라는 LiDAR와 함께 쓰는 퓨전(LiDAR–카메라, LiDAR·IMU 결합)까지.
+- 출처: 마지막 카드에 1차 출처 하나를 꼭 적는다. 소식은 공식 발표 페이지, 설명은 교재의 장이나 원 논문.
+- 수치: 공식 자료나 논문에 있는 숫자만. 회사 수치는 "회사 발표", 논문 수치는 "저자 보고"로 표기한다.
+- 그림: 다른 회사의 사진·영상·화면을 쓰지 않는다 (shots 는 항상 빈 배열). 실존 캐릭터 로봇의 모습을 그리지 않는다.
+- 주가·종목·투자 판단·"관련주" 이야기는 하지 않는다. (투자 유치 사실은 공식 발표가 있으면 가능)
+- 금지: 출처 없는 성능 비교, "혁명"·"완전히 해결"·"끝판왕" 같은 과장.
+- 해시태그 딱 5개: #길치봇 1개 + 주제 태그 3개 + 대상 태그 1개. 예: #길치봇 #로봇 #휴머노이드 #SLAM #테크뉴스"""
+SCRIPT_BANNED = [
+    re.compile(r"(?<!산업)(?<!산업 )혁명"),
+    re.compile(r"완전히\s*해결|끝판왕"),
+    re.compile(r"관련주|추천\s*종목|종목\s*추천|목표\s*주가|(?<![가-힣])주가[는가도를]?\s*(?:상승|하락|급등|급락|오르|올랐|내렸|전망)"),
+]
+
+
+def check_script(content: dict[str, Any]) -> list[str]:
+    """카드 원고와 캡션이 계정 규칙을 어겼는지. 빈 목록이면 통과."""
+    caption = str(content.get("caption") or "")
+    text = json.dumps(content.get("slides") or [], ensure_ascii=False) + "\n" + caption
+    problems = [f"금지 표현: {m.group(0)}" for pat in SCRIPT_BANNED if (m := pat.search(text))]
+    tags = HASHTAG.findall(caption)
+    if f"#{BRAND}" not in tags:
+        problems.append(f"캡션에 #{BRAND} 해시태그 없음")
+    if len(tags) != MAX_HASHTAGS:
+        problems.append(f"해시태그가 {MAX_HASHTAGS}개가 아님 ({len(tags)}개)")
+    if not content.get("sources"):
+        problems.append("sources(출처)가 비어 있음")
+    return problems
+
+
+STYLE_LIMIT = 70  # 카드 한 칸의 글자 수 상한 (출처 제외)
+
+
+def style_problems(content: dict[str, Any]) -> list[str]:
+    """카드 형식 권장(같은 형식 연달아, 긴 문장 등). 어겨도 올릴 수는 있다 — 한 번 고쳐 보게 하는 용도."""
+    slides = [s for s in content.get("slides") or [] if isinstance(s, dict)]
+    types = [s.get("type") for s in slides]
+    out = []
+    for i in range(1, len(types)):
+        if types[i] == types[i - 1]:
+            out.append(f"{i}·{i + 1}장이 같은 형식({types[i]})")
+    if types.count("points") > 1:
+        out.append(f"points 장이 {types.count('points')}장 (1장까지)")
+    for i, t in enumerate(types):
+        if t == "quiz" and (i + 1 >= len(types) or types[i + 1] != "answer"):
+            out.append(f"{i + 1}장 quiz 다음이 answer가 아님")
+    if types and types[-1] != "summary":
+        out.append("마지막 장이 summary가 아님")
+
+    def texts(x: Any):
+        if isinstance(x, str):
+            yield x
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                if k not in ("source", "photo", "type"):
+                    yield from texts(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from texts(v)
+
+    long = [t for s in slides for t in texts(s) if len(t.replace("[[", "").replace("]]", "")) > STYLE_LIMIT]
+    if long:
+        out.append(f"카드 글이 {STYLE_LIMIT}자를 넘음: '{long[0][:30]}…' 등 {len(long)}곳")
+    return out
+
+
 class CaptionError(RuntimeError):
     pass
 
@@ -65,7 +138,7 @@ def build_prompt(src: dict[str, Any], kind: str, scene: str, slides: list[str], 
 - 본문 3~6줄. 이번 장면과 게임 특징 1~2개만 골라 구체적으로. 위 사실에 없는 기능을 지어내지 않는다.
 - 플레이 링크 줄을 꼭 넣는다: "▶ 플레이: {src['play_url']}" (폰 가로·세로 모두, 설치 없이 브라우저에서).
 - GitHub 저장소, 레포, 소스코드, 오픈소스, 개발 과정 이야기는 절대 쓰지 않는다. 게임만 소개한다.
-- 마지막 줄에 해시태그 딱 5개(검색 키워드는 본문 문장에)만 (한국어 위주): #{src.get('hashtag', '랩워즈')} 1개 + 주제 태그 3개(#웹게임추천 #디펜스게임 등) + 대상 태그 1개(#대학원생공감 등). 너무 큰 태그는 쓰지 않는다."""
+- 마지막 줄에 해시태그 딱 5개(검색 키워드는 본문 문장에)만 (한국어 위주): #{src.get('hashtag', '길치봇')} 1개 + 주제 태그 3개(#웹게임추천 #디펜스게임 등) + 대상 태그 1개(#대학원생공감 등). 너무 큰 태그는 쓰지 않는다."""
     return f"""너는 {who}의 인스타그램 계정 캡션을 쓰는 사람이다. 아래 {subject}를 소개하는 {kind_ko} 게시물 캡션을 한국어로 써라.
 
 # {subject}

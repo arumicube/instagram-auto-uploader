@@ -95,8 +95,10 @@ def browser_check() -> Check:
     """Playwright 브라우저가 실제로 뜨는지 (버전만 바뀌고 브라우저가 없으면 카드 생성이 전부 실패한다)."""
     try:
         from playwright.sync_api import sync_playwright
+
+        from .browser import launch
         with sync_playwright() as p:
-            p.chromium.launch().close()
+            launch(p).close()
         return Check(OK, "Playwright 브라우저")
     except Exception as e:  # noqa: BLE001
         return Check(FAIL, "Playwright 브라우저가 안 뜸", f".venv/bin/python -m playwright install --with-deps chromium ({str(e)[:80]})")

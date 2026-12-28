@@ -22,7 +22,8 @@ def _row(name, status="사용", **kw):
     return {"properties": p}
 
 
-def test_grid_merges_market_plan_and_one_offs():
+def test_grid_merges_market_plan_and_one_offs(monkeypatch):
+    monkeypatch.setattr(timetable, "MARKET", [("07:30", timetable.WEEKDAYS, "장 전 브리핑"), ("09:00", ["토"], "주간 증시 리포트")])
     rows = [
         _row("기술 브리핑", 주기="매주", 요일="월,목", 주제="테크·AI", 게시_시각="12:00"),
         _row("만약에 3D", "일시중지", 주기="매주", 요일="수", 주제="테크·AI", 게시_시각="20:00"),

@@ -67,3 +67,23 @@ def test_ig_enabled_by_mode(monkeypatch):
     assert cfg.ig_enabled
     assert not Config({"instagram": {"enabled": False, "mode": "make"}}).ig_enabled
     assert not Config({"instagram": {"enabled": True}}).ig_enabled  # graph 모드는 IG 토큰 필요
+
+
+def test_connection_error_does_not_leak_webhook_url(monkeypatch):
+    import pytest
+    import requests
+
+    from uploader.instagram import InstagramError
+    from uploader.make_webhook import MakeWebhook
+
+    secret = "https://hook.eu1.make.com/SECRETPATH"
+
+    def boom(url, **kw):
+        raise requests.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(requests, "post", boom)
+    hook = MakeWebhook(secret)
+    for call in (lambda: hook.publish("IMAGE", [{"url": "u", "type": "image"}], "c"), lambda: hook.ask("engagement", {})):
+        with pytest.raises(InstagramError) as e:
+            call()
+        assert "SECRETPATH" not in str(e.value) and e.value.__cause__ is None and e.value.__suppress_context__

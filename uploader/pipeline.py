@@ -601,7 +601,17 @@ class Pipeline:
         for p in self.db.by_status(DRAFT, APPROVED, FAILED):
             if not p.notion_page_id:
                 continue
-            info = self.notion.read(p.notion_page_id)
+            try:
+                info = self.notion.read(p.notion_page_id)
+            except Exception:  # noqa: BLE001 — 한 페이지를 못 읽어도 다른 게시물의 승인·게시는 계속
+                log.exception("노션 읽기 실패 %s", p.id)
+                continue
+            if info.get("trashed"):
+                # 노션에서 지운 게시물 = 반려. 휴지통 페이지는 고칠 수 없으니 노션 쪽은 건드리지 않는다.
+                p.status, p.decided_at, p.error = REJECTED, time.time(), "노션에서 삭제됨"
+                self.db.save(p)
+                log.info("노션에서 삭제됨 → 반려 %s", p.id)
+                continue
             changed = False
             if info["caption"] and info["caption"] != p.caption:
                 p.caption, changed = info["caption"], True

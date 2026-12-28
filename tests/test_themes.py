@@ -9,9 +9,27 @@ def test_topic_of_maps_sources_and_config_override():
     assert themes.topic_of("lab-wars:side") == "game"
     assert themes.topic_of("market-close") == "market"
     assert themes.topic_of("agent-office") == "project"
-    assert themes.topic_of("topic") == "tech"
+    assert themes.topic_of("topic") == "news"
+    assert themes.topic_of("news-breaking") == "news" and themes.topic_of("모르는 소스") == "news"
+    assert themes.topic_of("plan-slam") == "slam" and themes.from_ko("SLAM 쉽게") == "slam"
+    assert themes.topic_of("plan-basics") == "basics" and themes.from_ko("로봇 기초") == "basics"
     assert themes.topic_of("lab-wars", {"topic": "career"}) == "career"
     assert themes.topic_of("lab-wars", {"topic": "없는주제"}) == "game"
+
+
+def _contrast(a, b):
+    def lum(c):
+        r, g, b_ = ((v / 255) / 12.92 if v / 255 <= .03928 else ((v / 255 + .055) / 1.055) ** 2.4 for v in c)
+        return .2126 * r + .7152 * g + .0722 * b_
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+
+def test_robot_themes_are_readable():
+    for k in themes.ACTIVE:
+        t = themes.THEMES[k]
+        for fg, bg in (("ink", "bg"), ("ink", "card"), ("sub", "bg"), ("card", "accent"), ("accent", "bg")):
+            assert _contrast(t[fg], t[bg]) >= 4.5, (k, fg, bg)
 
 
 def test_css_has_card_variables():

@@ -51,6 +51,9 @@ class MakeWebhook:
         except requests.Timeout as e:
             # 게시됐는지 알 수 없다 — 재시도하면 중복 게시될 수 있으므로 실패로 남기고 사람이 확인한다.
             raise InstagramError("Make 응답 시간 초과 — 인스타에서 실제 게시 여부를 확인할 것 (자동 재시도 안 함)") from e
+        except requests.RequestException as e:
+            # 연결 오류 메시지에는 웹훅 주소(비밀)가 들어 있다 — 노션 '오류' 칸·로그에 남지 않게 종류만 적는다.
+            raise InstagramError(f"Make 웹훅 연결 실패 ({type(e).__name__})") from None
         if r.status_code >= 400:
             raise InstagramError(f"Make 웹훅 {r.status_code}: {r.text[:300]}")
         try:
@@ -70,7 +73,10 @@ class MakeWebhook:
     def ask(self, action: str, data: dict[str, Any]) -> dict[str, Any]:
         """게시가 아닌 요청 (예: action="engagement" → 좋아요·댓글). 시나리오 라우터가 'action' 으로 나눈다.
         게시 요청에는 action 이 없으므로, 게시 경로 필터는 'action 이 비어 있음' 이어야 한다 (docs/make.md)."""
-        r = requests.post(self.url, json={"action": action, **data}, timeout=self.timeout)
+        try:
+            r = requests.post(self.url, json={"action": action, **data}, timeout=self.timeout)
+        except requests.RequestException as e:  # 주소(비밀)가 메시지에 남지 않게
+            raise InstagramError(f"Make 웹훅 연결 실패 ({type(e).__name__})") from None
         if r.status_code >= 400:
             raise InstagramError(f"Make 웹훅 {r.status_code}: {r.text[:300]}")
         try:

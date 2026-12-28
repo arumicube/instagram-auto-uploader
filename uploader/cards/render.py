@@ -7,12 +7,15 @@
 from __future__ import annotations
 
 import logging
-import tempfile
+import re
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup, escape
 from PIL import Image
+
+from ..browser import launch, tempdir
 
 log = logging.getLogger("uploader")
 
@@ -67,9 +70,15 @@ def sparkline(values: list[float], w: int = 900, h: int = 180, pad: int = 6) -> 
             "area": f"{pad},{h} " + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts) + f" {w - pad},{h}"}
 
 
+def hl(text: Any) -> Markup:
+    """원고의 [[말]] 을 강조색으로. 나머지는 그대로 이스케이프한다."""
+    s = str(escape("" if text is None else text))
+    return Markup(re.sub(r"\[\[(.+?)\]\]", r'<span class="hl">\1</span>', s))
+
+
 def env() -> Environment:
     e = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"]))
-    e.filters.update(pct=pct, tone=tone, num=num, price=price, eok=eok)
+    e.filters.update(pct=pct, tone=tone, num=num, price=price, eok=eok, hl=hl)
     e.globals.update(fonts=FONTS.as_uri(), sparkline=sparkline)
     return e
 
@@ -145,8 +154,8 @@ def render(slides: list[tuple[str, dict[str, Any]]], out_dir: Path, prefix: str 
     out_dir.mkdir(parents=True, exist_ok=True)
     e = env()
     paths: list[Path] = []
-    with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
-        browser = p.chromium.launch()
+    with sync_playwright() as p, tempdir() as tmp:
+        browser = launch(p)
         page = browser.new_page(viewport={"width": SIZE[0], "height": SIZE[1]}, device_scale_factor=1)
         for i, (name, ctx) in enumerate(slides, 1):
             html = e.get_template(f"{name}.html.j2").render(page_no=i, page_total=len(slides), **{"theme": theme, **ctx})
@@ -184,7 +193,7 @@ def regress(data_dir: Path, out_dir: Path, n: int = 8) -> list[tuple[str, str]]:
             break
         try:
             if (d / "content.json").exists() and (d / "art.json").exists():
-                topic = "project" if "-project-" in d.name else "tech"
+                topic = next((k for k in themes.THEMES if f"-plan-{k}-" in d.name), themes.DEFAULT)
                 c = json.loads((d / "content.json").read_text())
                 a = json.loads((d / "art.json").read_text())
                 paths = render(custom.template_slides(c, a, None), out_dir / d.name, theme=themes.css(topic))

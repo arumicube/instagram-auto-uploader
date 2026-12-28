@@ -17,7 +17,7 @@ API = "https://api.notion.com/v1"
 STATUS_COLORS = {DRAFT: "yellow", APPROVED: "blue", PUBLISHED: "green", REJECTED: "gray", FAILED: "red"}
 KIND_COLORS = {"REELS": "purple", "CAROUSEL": "orange", "IMAGE": "brown", "STORIES": "pink"}
 VIEWS_VERSION = "2026-03-11"  # 보기(view) API는 이 버전부터
-TOPIC_OPTIONS = {t["ko"]: t["notion"] for t in themes.THEMES.values()}
+TOPIC_OPTIONS = {themes.THEMES[k]["ko"]: themes.THEMES[k]["notion"] for k in themes.ACTIVE}
 CHUNK = 2000  # rich_text 한 덩어리 최대 길이
 
 
@@ -113,12 +113,14 @@ class Notion:
         return self._req("POST", "/pages", json=body)["id"]
 
     def read(self, page_id: str) -> dict[str, Any]:
-        props = self._req("GET", f"/pages/{page_id}")["properties"]
+        page = self._req("GET", f"/pages/{page_id}")
+        props = page["properties"]
         sched = (props.get("예약", {}).get("date") or {}).get("start")
         return {
             "status": (props["상태"].get("select") or {}).get("name"),
             "caption": plain(props["캡션"]["rich_text"]),
             "scheduled": sched,
+            "trashed": bool(page.get("in_trash") or page.get("archived")),  # 사람이 노션에서 지움
         }
 
     def update(self, page_id: str, *, status: str | None = None, permalink: str | None = None,

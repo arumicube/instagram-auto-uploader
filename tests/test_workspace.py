@@ -67,7 +67,10 @@ def test_short_title():
     assert len(workspace.short_title("[a] " + "가" * 80)) == 48
 
 
-def test_week_rows_mix_posts_plan_and_market():
+def test_week_rows_mix_posts_plan_and_market(monkeypatch):
+    from uploader import timetable
+    monkeypatch.setattr(timetable, "MARKET", [("07:30", timetable.WEEKDAYS, "장 전 브리핑"), ("16:00", timetable.WEEKDAYS, "장 마감 시황"),
+                                              ("09:00", ["토"], "주간 증시 리포트")])
     now = datetime(2026, 11, 20, 10, 0, tzinfo=KST)  # 금
     posts = [row(제목="[랩워즈 소개] 장비 뽑기", 상태="승인", 예약="2026-11-20T20:00:00+09:00", 형식="REELS"),
              row(제목="[X] 다음 주", 상태="승인", 예약="2026-11-23T12:00:00+09:00")]

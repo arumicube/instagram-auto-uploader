@@ -56,3 +56,92 @@ def test_cover_numbered_subtitle_becomes_lines():
     assert split_teaser("그냥 부제") == ("그냥 부제", [])
     s = template_slides({"slides": [{"type": "cover", "title": "T", "subtitle": "", "points": ["a", "b"]}]})
     assert s[0][1]["teaser"] == ["a", "b"]
+
+
+def _script(**kw):
+    return {"slides": [{"type": "cover", "title": "로봇도 길을 잃는다"}], "sources": ["Probabilistic Robotics 7장"],
+            "caption": "본문\n#길치봇 #로봇 #SLAM #로봇청소기 #테크뉴스", **kw}
+
+
+def test_check_script_enforces_account_rules():
+    from uploader.caption import check_script
+
+    assert check_script(_script()) == []
+    assert any("혁명" in p for p in check_script(_script(slides=[{"title": "로봇 혁명이 왔다"}])))
+    assert check_script(_script(slides=[{"title": "4차 산업혁명 이후"}])) == []   # 역사 용어는 통과
+    assert any("관련주" in p for p in check_script(_script(caption="관련주 정리 #길치봇 #a #b #c #d")))
+    assert any("#길치봇" in p for p in check_script(_script(caption="#a #b #c #d #e")))
+    assert any("5개가 아님" in p for p in check_script(_script(caption="#길치봇 #로봇")))
+    assert any("출처" in p for p in check_script(_script(sources=[])))
+
+
+def test_research_rewrites_when_rules_broken(monkeypatch):
+    import json
+
+    from uploader import custom
+
+    prompts, outs = [], [_script(caption="해시태그 없음"), _script()]
+    monkeypatch.setattr(custom, "call_claude", lambda p, cfg: prompts.append(p) or json.dumps(outs[len(prompts) - 1]))
+    assert custom.research("주제", {"command": ["claude"]})["caption"].endswith("#테크뉴스")
+    assert len(prompts) == 2 and "길치봇 @gilchi_bot" in prompts[0] and "해시태그가 5개가 아님" in prompts[1]
+    assert "직전 원고" in prompts[1]  # 처음부터 다시 조사하지 않고 직전 원고를 고치게
+
+
+def test_style_problems_want_variety_and_short_text():
+    from uploader.caption import style_problems
+
+    good = {"slides": [{"type": "cover", "title": "T"}, {"type": "quiz", "title": "Q", "choices": ["a", "b"]},
+                       {"type": "answer", "value": "a"}, {"type": "summary", "items": ["x"], "source": "s" * 200}]}
+    assert style_problems(good) == []
+    bad = {"slides": [{"type": "cover"}, {"type": "points"}, {"type": "points"}, {"type": "quiz"},
+                      {"type": "statement", "title": "[[" + "가" * 71 + "]]"}]}
+    got = " | ".join(style_problems(bad))
+    assert "같은 형식(points)" in got and "points 장이 2장" in got and "quiz 다음이 answer가 아님" in got
+    assert "마지막 장이 summary가 아님" in got and "70자를 넘음" in got
+
+
+def test_template_slides_new_kinds():
+    content = {"slides": [
+        {"type": "quiz", "title": "Q", "choices": ["a", "b", "c", "d"]},
+        {"type": "answer", "value": "B", "body": "이유"},
+        {"type": "statement", "eyebrow": "핵심", "title": "한 문장"},
+        {"type": "vs", "title": "V", "left": {"head": "L"}, "right": {"head": "R"}},
+        {"type": "steps", "title": "S", "steps": [{"head": "1"}, "잘못된 값", {"head": "2"}]},
+        {"type": "summary", "title": "요약", "items": ["x"], "try": "해 보기", "next": "다음", "source": "책"}]}
+    s = [c for _, c in template_slides(content, ["<svg/>"] * 6)]
+    assert [c["kind"] for c in s] == ["quiz", "answer", "statement", "vs", "steps", "summary"]
+    assert s[0]["choices"] == ["a", "b", "c"] and s[0]["art"] is None  # 퀴즈는 마스코트
+    assert s[1]["value"] == "B" and s[2]["eyebrow"] == "핵심" and s[3]["left"] == {"head": "L"}
+    assert s[4]["steps"] == [{"head": "1"}, {"head": "2"}]
+    assert s[5]["try_it"] == "해 보기" and s[5]["source"] == "책" and s[5]["art"] is None
+
+
+def test_highlight_filter_escapes():
+    from uploader.cards.render import hl
+
+    assert str(hl("사진은 [[한 줄씩]] <b>")) == '사진은 <span class="hl">한 줄씩</span> &lt;b&gt;'
+    assert str(hl(None)) == ""
+
+
+def test_cards_show_brand():
+    assert template_slides({"slides": [{"type": "cover", "title": "T"}]})[0][1]["brand"] == "길치봇"
+
+
+def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
+    import json
+
+    from uploader import custom, themes
+
+    assert set(themes.ACTIVE) <= set(custom.SKELETONS)
+    seen = []
+    monkeypatch.setattr(custom, "call_claude", lambda p, cfg: seen.append(p) or json.dumps(_script()))
+    custom.research("주제", {"command": ["claude"]}, attempts=1, skeleton=custom.SKELETONS["basics"])
+    assert "이 게시물의 뼈대 (길치봇 동화 한 화" in seen[0] and seen[0].index("뼈대") < seen[0].index("# 출력")
+
+
+def test_explainer_prompt_tells_a_gilchi_story():
+    from uploader import custom
+
+    assert "동화" in custom.CONTENT_PROMPT and "어느 날" in custom.EXPLAINER
+    assert "지어내는 건 길치봇의 이야기뿐" in custom.CONTENT_PROMPT  # 사실은 바꾸지 않는다
+    assert custom.SKELETONS["basics"] is custom.EXPLAINER

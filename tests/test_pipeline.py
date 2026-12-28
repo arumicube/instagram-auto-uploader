@@ -60,3 +60,26 @@ def test_github_reel_only_when_carousel_off(tmp_path, monkeypatch):
     p.cfg = Config({"data_dir": str(tmp_path), "caption": {}, "github_trending": {}})
     p.generate_github(at)
     assert [k for k, _ in made] == ["REELS", "CAROUSEL"] and made[0][1] == at + 8 * 3600
+
+
+def test_pull_decisions_trashed_page_is_rejected_and_errors_do_not_stop_sync(tmp_path):
+    from uploader.db import APPROVED, DB, DRAFT, REJECTED, Post
+    from uploader.pipeline import Pipeline
+
+    class Notion:
+        def read(self, page_id):
+            if page_id == "gone":
+                return {"status": "초안", "caption": "", "scheduled": None, "trashed": True}
+            if page_id == "broken":
+                raise RuntimeError("Notion GET /pages/broken → 404")
+            return {"status": "승인", "caption": "", "scheduled": None, "trashed": False}
+
+    p = Pipeline.__new__(Pipeline)
+    p.tz, p.notion, p.db = KST, Notion(), DB(tmp_path / "s.db")
+    for pid in ("gone", "broken", "ok"):
+        p.db.save(Post(id=pid, source="plan-basics", kind="CAROUSEL", status=DRAFT, title=pid, caption="c",
+                       media=[], notion_page_id=pid))
+    p.pull_decisions()
+    assert p.db.find("gone").status == REJECTED and p.db.find("gone").decided_at
+    assert p.db.find("broken").status == DRAFT  # 못 읽은 건 그대로 두고
+    assert p.db.find("ok").status == APPROVED   # 다른 게시물은 계속 처리

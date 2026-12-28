@@ -80,7 +80,7 @@ def test_run_first_seeds_then_breaks_once_a_day(monkeypatch):
         "scores": {1: 9, 2: 6}, "breaking": {"n": 1, "topic": "GPT-7 출시"}})
     assert "속보 생성" in newswatch.run(pl, now)
     brief, kw = pl.made[0]
-    assert "https://x/2" in brief and kw["source"] == "news-breaking" and kw["title"] == "AI 속보"
+    assert "https://x/2" in brief and kw["source"] == "news-breaking" and kw["title"] == "로봇 속보" and kw["topic_theme"] == "news"
     assert kw["reel_only"] and datetime.fromtimestamp(kw["scheduled_at"], KST) == datetime(2026, 11, 24, 13, 0, tzinfo=KST)
     assert [b["title"] for b in json.loads(pl.db.kv["news_backlog"])] == ["GPT-7 출시", "작은 기능"]
 

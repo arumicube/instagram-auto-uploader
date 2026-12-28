@@ -23,9 +23,12 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--stage", help="예: 3-10")
     g.add_argument("--at", help="예약 게시 시각 (예: 2026-11-19T19:00). 승인 후 이 시각이 지나면 게시")
     tp = sub.add_parser("topic", help="주제를 조사해 카드뉴스 초안 생성 (claude -p + 웹 검색)")
-    tp.add_argument("topic", help="예: '이번 주 AI 반도체 이슈 정리'")
+    tp.add_argument("topic", help="예: '로봇은 자기 위치를 어떻게 알까?'")
     tp.add_argument("--design", choices=["template", "free"], default="template",
                     help="free: 공개 디자인 스킬을 지침으로 Claude가 HTML을 직접 디자인")
+    tp.add_argument("--theme", choices=["news", "basics", "slam", "paper"], default="news",
+                    help="카드 색·라벨·뼈대: 로봇 소식 | 로봇 기초 | SLAM 쉽게 | 논문")
+    tp.add_argument("--title", help="표지 위 시리즈 이름 (예: 'SLAM 쉽게 #1')")
     pp = sub.add_parser("post", help="준비된 이미지·영상과 캡션으로 바로 초안 생성")
     pp.add_argument("files", nargs="+", type=Path)
     pp.add_argument("--title", required=True)
@@ -94,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                 pl.record_failure(args.source, e)  # 노션 홈 요약에 '⚠️ 생성 실패'로 보이게
                 raise
         elif args.cmd == "topic":
-            post = pl.generate_topic(args.topic, args.design)
+            post = pl.generate_topic(args.topic, args.design, source=f"plan-{args.theme}", topic_theme=args.theme, title=args.title)
         else:
             text = args.caption if args.caption is not None else args.caption_file.read_text(encoding="utf-8")
             post = pl.post_manual(args.title, text, args.files)

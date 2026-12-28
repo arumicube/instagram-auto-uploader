@@ -1,9 +1,8 @@
-"""AI·테크 속보 감시 — 큰 소식은 바로 짧은 속보 캐러셀로, 나머지는 브리핑·주간 뉴스 후보로.
+"""로봇 속보 감시 — 큰 소식은 바로 짧은 속보 캐러셀로, 나머지는 브리핑·주간 뉴스 후보로.
 
-매시간(cron) 공식 블로그·릴리스 피드·테크 뉴스·해커뉴스 상위 글을 훑어 새 글만 Claude에게 보인다.
-- 점수 8 이상(새 대형 모델·주요 제품 출시, 클로드·클로드 코드 주요 기능, 대형 인수·사고 등) → 속보 캐러셀 생성,
-  자동 승인 설정이면 바로 게시. 하루 한 편, 밤(23~07시)에는 아침 8:30 예약.
-- 점수 6~7 → news_backlog 에 쌓아 '주 2회 신규 기술 브리핑'·'주간 AI 뉴스 정리' 원고 지침에 붙인다.
+매시간(cron) 로봇 매체·연구소·논문 피드를 훑어 새 글만 Claude에게 보인다.
+- 점수 8 이상(주요 로봇 공개·출시, 대형 인수·사고 등) → 속보 캐러셀 초안 생성 (사람이 승인해야 게시). 하루 한 편, 밤(23~07시)에는 아침 8:30 예약.
+- 점수 6~7 → news_backlog 에 쌓아 이름에 '소식'·'뉴스'·'브리핑'이 든 시리즈 원고 지침에 붙인다.
 처음 실행할 때는 지금 떠 있는 글을 '본 것'으로만 기록한다 (옛날 글로 속보를 내지 않게).
 """
 from __future__ import annotations
@@ -30,19 +29,13 @@ log = logging.getLogger("uploader")
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux aarch64) news-watch/1"}
 # (이름, 주소, 형식) — 형식: feed(RSS·Atom) | anthropic(뉴스 페이지) | hn(해커뉴스 상위)
+# 2026-12-28에 접속 확인. The Robot Report 는 자동 접속을 막아(403) 뺐다.
 FEEDS = [
-    ("Anthropic", "https://www.anthropic.com/news", "anthropic"),
-    ("Claude Code 릴리스", "https://github.com/anthropics/claude-code/releases.atom", "feed"),
-    ("OpenAI", "https://openai.com/news/rss.xml", "feed"),
-    ("Google AI", "https://blog.google/technology/ai/rss/", "feed"),
-    ("Google DeepMind", "https://deepmind.google/blog/rss.xml", "feed"),
-    ("NVIDIA", "https://blogs.nvidia.com/feed/", "feed"),
-    ("Hugging Face", "https://huggingface.co/blog/feed.xml", "feed"),
-    ("GitHub Changelog", "https://github.blog/changelog/feed/", "feed"),
-    ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "feed"),
-    ("The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "feed"),
-    ("GeekNews", "https://news.hada.io/rss/news", "feed"),
-    ("Hacker News", "https://hacker-news.firebaseio.com/v0/topstories.json", "hn"),
+    ("IEEE Spectrum Robotics", "https://spectrum.ieee.org/feeds/topic/robotics.rss", "feed"),
+    ("MIT News Robotics", "https://news.mit.edu/topic/mitrobotics-rss.xml", "feed"),
+    ("NVIDIA Robotics", "https://blogs.nvidia.com/blog/category/robotics/feed/", "feed"),
+    ("Robohub", "https://robohub.org/feed/", "feed"),
+    ("arXiv cs.RO", "https://rss.arxiv.org/rss/cs.RO", "feed"),
 ]
 MAX_AGE_H = 36          # 이보다 오래된 글은 보지 않는다 (날짜가 있는 피드만)
 HN_MIN_SCORE = 300
@@ -50,7 +43,7 @@ SEEN_KEEP = 4000
 BREAKING_MIN = 8
 BACKLOG_MIN = 6
 SOURCE = "news-breaking"
-SERIES_TITLE = "AI 속보"
+SERIES_TITLE = "로봇 속보"
 
 
 def _id(link: str) -> str:
@@ -139,13 +132,13 @@ def collect(now: float) -> list[dict[str, Any]]:
     return list(uniq.values())
 
 
-JUDGE_PROMPT = """너는 한국어 AI·개발 인스타그램 계정의 뉴스 데스크다. 팔로워는 AI 도구를 쓰는 개발자·대학원생·직장인.
+JUDGE_PROMPT = """너는 한국어 로봇 소식 인스타그램 계정 '길치봇'의 뉴스 데스크다. 팔로워는 로봇에 관심 있는 일반인이고 SLAM에 강한 계정이다.
 아래는 방금 새로 올라온 글 목록이다. 각 글이 이 계정에 얼마나 중요한지 0~10점으로 매겨라.
-- 9~10: 다들 오늘 이야기할 소식. 새 프런티어 모델 출시(GPT·Claude·Gemini·Llama 등 주요 버전), 주요 AI 제품 정식 출시·큰 가격 변경,
-  클로드·클로드 코드의 큰 새 기능, 대형 인수·상장·사고(대규모 장애·보안 사고).
-- 8: 많은 사람이 바로 써 볼 만한 주요 기능 출시나 업계 판도에 영향 있는 발표.
-- 6~7: 브리핑에 넣을 만한 소식 (작은 기능, 연구 결과, 오픈소스 공개).
-- 0~5: 홍보·사례 소개·사소한 업데이트·의견 글·이미 다룬 소식의 재탕.
+- 9~10: 로봇에 관심 없는 사람도 오늘 이야기할 소식. 주요 로봇의 정식 공개·출시, 대형 인수, 큰 사고·리콜, 로봇 관련 큰 규제 변화.
+- 8: 업계 판도에 영향 있는 공식 발표 (새 휴머노이드·로봇청소기·자율주행 서비스 시작 등).
+- 6~7: 주간 소식에 넣을 만한 것 (신제품, 투자 유치, 눈에 띄는 연구, LiDAR·SLAM·위치 추정의 새 결과).
+- 0~5: 홍보·사례 소개·사소한 업데이트·의견 글·이미 다룬 소식의 재탕. 소문·유출은 0점.
+arXiv 논문은 아무리 좋아도 7점까지만 준다.
 여러 글이 같은 소식이면 공식 발표 원문 하나에만 점수를 주고 나머지는 0점.
 
 # 최근에 이미 속보로 다룬 것 (같은 소식이면 0점)
@@ -168,8 +161,8 @@ def judge(items: list[dict[str, Any]], covered: list[str], cfg: dict[str, Any]) 
 
 BRIEF = """{topic}
 
-AI 속보 카드뉴스. 공식 발표 원문({link})을 먼저 열어 읽고, 확인된 사실만 쓴다. 빠르게 읽히게 4~6장:
-표지(무엇이 나왔나 한 줄) → 핵심 변화 3가지(숫자·비교·전과 뭐가 다른지) → 누가·언제·어떻게 쓸 수 있나(요금제·지역·가격, 확인된 것만)
+로봇 속보 카드뉴스. 공식 발표 원문({link})을 먼저 열어 읽고, 확인된 사실만 쓴다. 빠르게 읽히게 4~6장:
+표지(무엇이 나왔나 한 줄) → 핵심 변화 3가지(숫자·비교·전과 뭐가 다른지) → 누가·언제·어떻게 쓸 수 있나(지역·가격·일정, 확인된 것만)
 → 한 줄 의미(과장 없이). 발표 날짜를 쓰고, 루머·추측·확인 안 된 벤치마크는 넣지 않는다. 캡션 첫 줄은 '속보'를 쓰지 말고 무엇이 나왔는지로."""
 
 
@@ -238,7 +231,7 @@ def run(pl: Pipeline, now: datetime | None = None) -> str:
     pl.db.kv_set("news_breaking", json.dumps(covered[-40:], ensure_ascii=False))
     log.info("속보 감지 (%d점): %s — %s", score, topic, it["link"])
     at = slot(pl, now, REEL_LEAD_MIN if reel else 25)
-    post = pl.generate_topic(BRIEF.format(topic=topic, link=it["link"]), source=SOURCE, topic_theme="tech",
+    post = pl.generate_topic(BRIEF.format(topic=topic, link=it["link"]), source=SOURCE, topic_theme="news",
                              title=SERIES_TITLE, scheduled_at=at, reel_only=reel)
     if post is None:  # 영상 릴스는 윈도우 PC가 만든 뒤 plan이 초안으로 올린다
         return f"속보 영상 릴스 시작: {topic}"

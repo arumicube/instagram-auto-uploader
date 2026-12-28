@@ -12,11 +12,12 @@ def test_card_filters():
 def test_backticks_become_code():
     import pytest
     pw = pytest.importorskip("playwright.sync_api")
+    from uploader.browser import launch
     from uploader.cards.render import CODE_JS
 
     with pw.sync_playwright() as p:
         try:
-            b = p.chromium.launch()
+            b = launch(p)
         except pw.Error:
             pytest.skip("브라우저 없음 (CI)")
         pg = b.new_page()

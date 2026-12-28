@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from . import custom, themes, timetable, workspace
-from .caption import call_claude, parse_json
+from .caption import ACCOUNT_RULES, call_claude, parse_json
 from .notion import TOPIC_OPTIONS, prop_text, rich
 
 if TYPE_CHECKING:
@@ -30,25 +30,26 @@ log = logging.getLogger("uploader")
 
 NEW, REVIEW, ACTIVE, PAUSED, DONE, ERROR = "새 요청", "검토 대기", "사용", "일시중지", "완료", "오류"
 PLAN_STATUS = {NEW: "yellow", REVIEW: "orange", ACTIVE: "green", PAUSED: "gray", DONE: "blue", ERROR: "red"}
-GENERATORS = {"웹 조사 카드뉴스": "default", "깃허브 트렌딩 릴스": "blue",  # 생성기 → 만드는 방법
-              "랩워즈 플레이 릴스": "orange", "Agent Office 소개": "yellow", "만약에 3D 릴스": "purple"}
+GENERATORS = {"웹 조사 카드뉴스": "default"}  # 노션 선택지. 원래 계정 전용 생성기는 generate_for 에 남아 있지만 고르지 못하게 뺐다
 CADENCES = ["한 번", "매일", "매주", "격주", "매월"]
 DAYS = ["월", "화", "수", "목", "금", "토", "일"]
 DEFAULT_TIME = "12:00"
 LEAD_HOURS = 5  # 게시 시각보다 이만큼 먼저 초안을 만든다 (config plan.lead_hours)
 # 게시 칸: 평일은 증시(07:30·16:00)와 겹치지 않게 12:00·20:00, 주말은 09·12·16·20시
-SLOTS = "평일 12:00·20:00 (07:30·16:00은 증시 자동 게시), 주말 09:00·12:00·16:00·20:00"
+SLOTS = "평일 12:00·20:00, 주말 09:00·12:00·16:00·20:00"
 
-REFINE_PROMPT = """너는 개발자 개인 인스타그램 계정의 콘텐츠 기획 담당이다. 계정 주인이 노션에 대충 적은 메모를
+REFINE_PROMPT = """너는 로봇 소식 인스타그램 계정 '길치봇'(@gilchi_bot)의 콘텐츠 기획 담당이다. 계정 주인이 노션에 대충 적은 메모를
 정기 카드뉴스 시리즈의 기획으로 다듬어라. 실제 원고는 나중에 다른 Claude가 이 '규칙'만 보고 웹 검색으로 조사해 쓴다.
 
 # 계정
-- 주인: 대학원생 개발자. 직접 만든 게임(랩워즈)·도구(Agent Office), 증시 데이터 요약, 테크·AI·개발자 커리어 소식.
-- 주제 분류: 게임 / 프로젝트 / 증시 / 테크·AI / 커리어
+- 로봇 소식 계정인데 SLAM에 강한 계정. 로봇 소식으로 들어오게 하고, 연결고리가 분명할 때 SLAM을 풀어 준다.
+- 주제 분류: 로봇 소식 / 로봇 기초(센서·카메라처럼 SLAM 전에 알아야 할 것) / SLAM 쉽게 / 논문
+
+{account_rules}
 
 # 계정 규칙 (기획에 반드시 반영)
 - 사실은 출처가 확인된 것만. 공식 발표·공개 통계·API 데이터 우선, 마지막 장에 출처.
-- 투자 권유·종목 추천·매수/매도 표현 금지 (증시는 정보 제공 + 면책 문구).
+- 메모에 적힌 편 순서·1차 출처·선정 기준은 줄이지 말고 '규칙'에 그대로 옮긴다.
 - 개인 실명·사생활, 확인 안 된 루머, 비방 금지. 뉴스 사진 등 남의 이미지 쓰지 않음(카드는 직접 디자인).
 - 해시태그 딱 5개(검색 키워드는 본문 문장에), 첫 줄에 검색 키워드가 담긴 훅.
 - 카드 4~8장, 한 장에 한 메시지.
@@ -61,8 +62,8 @@ REFINE_PROMPT = """너는 개발자 개인 인스타그램 계정의 콘텐츠 �
 {memo}
 
 # 출력 (JSON 하나만)
-{{"name": "짧은 시리즈 이름(예: 주간 깃허브 인기 레포 Top 10)",
-  "topic": "게임|프로젝트|증시|테크·AI|커리어",
+{{"name": "짧은 시리즈 이름(예: 이번 주 로봇 소식 5)",
+  "topic": "로봇 소식|로봇 기초|SLAM 쉽게|논문",
   "cadence": "한 번|매일|매주|격주|매월",
   "days": ["일"],
   "time": "HH:MM 게시 시각 (한국 시간). 게시 칸 중에서: {slots}",
@@ -138,7 +139,7 @@ RENAMED = {"시각": "게시 시각", "다음 생성": "다음 게시"}  # 예�
 
 GUIDE = [
     ("heading_2", "🗓 콘텐츠 기획"),
-    ("callout", "① 아래 표에 새 줄을 만들고 '메모'에 하고 싶은 걸 대충 적으세요 (예: 깃허브 인기 레포 top10 매주 일요일 아침). "
+    ("callout", "① 아래 표에 새 줄을 만들고 '메모'에 하고 싶은 걸 대충 적으세요 (예: 이번 주 로봇 소식 5개 매주 일요일 낮). "
                 "상태는 '새 요청'.\n② 몇 분 안에 Claude가 이름·주제·주기·시각·'다듬은 규칙'을 채우고 '검토 대기'로 바꿉니다. "
                 "'확인할 점'이 있으면 읽어 보세요.\n③ 괜찮으면 상태를 '사용'으로. '다음 게시' 몇 시간 전에 초안이 예약과 함께 위 게시물 표에 올라옵니다 "
                 "(게시는 늘 승인 후, 미리 승인하면 그 시각에). '횟수'를 적으면 그만큼 만들고 끝나며 '이어서'에 적은 줄이 "
@@ -157,7 +158,7 @@ def _view_specs(p: dict[str, str]) -> list[dict]:
     """게시물 DB 보기. p: 속성 이름 → id."""
     status = "상태"
     return [
-        {"name": "📥 확인할 것", "type": "table",  # 자동 승인이라 사람이 볼 것은 초안·실패뿐
+        {"name": "📥 확인할 것", "type": "table",  # 사람이 승인할 초안과 실패
          "filter": {"or": [{"property": status, "select": {"equals": s}} for s in ("초안", "실패")]},
          "sorts": [{"property": "생성", "direction": "descending"}],
          "configuration": {"type": "table", "wrap_cells": True, "properties": [
@@ -285,9 +286,9 @@ def refine(pl: Pipeline, page: dict) -> None:
         return
     prompt = REFINE_PROMPT.format(name=prop_text(pr, "이름"), topic=prop_text(pr, "주제"), cadence=prop_text(pr, "주기"),
                                   days=prop_text(pr, "요일"), time=prop_text(pr, "게시 시각"), memo=memo,
-                                  slots=SLOTS)
+                                  slots=SLOTS, account_rules=ACCOUNT_RULES)
     d = parse_json(call_claude(prompt, pl.cfg.caption))
-    topic = d.get("topic") if d.get("topic") in TOPIC_OPTIONS else "테크·AI"
+    topic = d.get("topic") if d.get("topic") in TOPIC_OPTIONS else themes.ko(themes.DEFAULT)
     cadence = d.get("cadence") if d.get("cadence") in CADENCES else "한 번"
     days = [x for x in d.get("days") or [] if x in DAYS]
     hh, mm = _hm(d.get("time") or "")
@@ -333,7 +334,7 @@ def brief_for(pl: Pipeline, pr: dict) -> str:
     if done:
         brief += "\n\n# 이 시리즈에서 이미 다룬 것 (같은 주제·용어를 다시 다루지 말 것)\n" + "\n".join(
             f"- {t.removeprefix(f'[{name}]').strip()}" for t in done)
-    if "뉴스" in name or "브리핑" in name:  # 속보 감시가 모아 둔 소식을 놓치지 않게
+    if any(w in name for w in ("뉴스", "브리핑", "소식")):  # 속보 감시가 모아 둔 소식을 놓치지 않게
         from . import newswatch
         brief += newswatch.backlog_text(pl)
     return brief
@@ -352,7 +353,7 @@ def generate_for(pl: Pipeline, pr: dict, at: datetime | None) -> None:
     elif gen == "만약에 3D 릴스":
         pl.generate_whatif(brief_for(pl, pr), ts)
     else:
-        topic = themes.from_ko(prop_text(pr, "주제")) or "tech"
+        topic = themes.from_ko(prop_text(pr, "주제")) or themes.DEFAULT
         rule = prop_text(pr, "릴스").strip()
         only = rule in REEL_ONLY
         pl.generate_topic(brief_for(pl, pr), source=f"plan-{topic}", topic_theme=topic, title=prop_text(pr, "이름"),
@@ -441,7 +442,8 @@ def run(pl: Pipeline) -> None:
     now = datetime.now(pl.tz)
     try:  # 공휴일·명절 특집 제안 (며칠 전, 검토 대기로)
         from . import holiday
-        if holiday.plan(pl, rows, now):
+        on = (pl.cfg.raw.get("holiday") or {}).get("enabled", True)
+        if on and holiday.plan(pl, rows, now):
             rows = pl.notion.query(plan_id)
     except Exception:  # noqa: BLE001
         log.exception("특집 제안 실패")
