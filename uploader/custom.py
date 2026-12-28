@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,14 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
    - summary: 마지막 장. items 3개(각 30자 이내) + try(독자가 휴대폰 등으로 직접 해 볼 수 있는 것, 없으면 null)
      + next(다음 편 예고 내용만. 카드에 '다음 편' 머리말이 붙으니 '다음 편'·'예고'로 시작하지 않는다. 없으면 null)
      + source(1차 출처).
+   - scene: 웹툰 한 컷 (이야기로 쓰는 편에서만). narration(내레이션, 30자 이내, 없으면 null) + lines(말풍선 1~2개:
+     who 누가(6자 이내), text 25자 이내, tone "normal"|"shout") + sfx(효과음 6자 이내, 예 "쾅!", "두둥", "…", 없으면 null)
+     + draw(그림 연출: 장소·등장인물·표정·구도·효과를 한두 문장으로. 그림 담당이 이것만 보고 그린다).
+   - chat: 메신저 대화 캡처 (이야기로 쓰는 편에서만). title(대화 상대 이름, 예 "카메라 오빠") + narration(상황 한 줄, 예 "새벽 2시 13분", 없으면 null)
+     + messages 4~7개(from "me"(길치봇)|"them"(상대)|"system"(가운데 안내 줄), text 25자 이내, time "02:13"(선택),
+     unread true면 안 읽음 '1' 표시). 읽씹·잠수·차단 같은 장면을 대화로 보여 준다.
+   이야기로 쓰는 편은 cover 에도 draw(표지 그림 연출)를 쓴다. scene·cover 그림은 장마다 따로 그려지니, 등장인물 생김새를
+   cast 에 적어 모든 컷에서 같은 모습이 되게 한다.
    장마다 강조할 말 한 곳만 [[ ]]로 감싼다 (캡션에는 쓰지 않는다).
 {story}
 4. 캡션: 첫 줄 훅 → (이야기로 쓴 편이면) 원고와 같은 말투로 이번 화 이야기 두세 문장 → 핵심 3~5줄 → 출처 표기 → 공유 한 줄(이 내용이 필요할 구체적인 사람에게 보내라는 말, 예: "로봇청소기가 자꾸 헤매서 답답한 가족에게 보내 주세요") → 영어 요약({en_rule}) → 해시태그 딱 5개(검색 키워드는 본문 문장에)(관련성 높은 것만). 1500자 이내. 이모지 3개 이하.
@@ -72,8 +81,11 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
     {{"type": "steps", "title": "제목", "steps": [{{"head": "단계", "body": "짧은 설명"}}]}},
     {{"type": "points", "title": "제목", "lead": "한 문장 또는 null", "items": [{{"head": "머리말", "body": "설명"}}]}},
     {{"type": "stat", "title": "제목", "value": "큰 숫자", "label": "무엇의 값인지", "body": "설명"}},
+    {{"type": "scene", "narration": "내레이션 또는 null", "lines": [{{"who": "카메라", "text": "대사", "tone": "shout"}}], "sfx": "쾅!", "draw": "그림 연출"}},
+    {{"type": "chat", "title": "대화 상대", "narration": "상황 또는 null", "messages": [{{"from": "me", "text": "말", "time": "02:13", "unread": true}}, {{"from": "them", "text": "말"}}, {{"from": "system", "text": "안내"}}]}},
     {{"type": "summary", "title": "한 장 요약 제목", "items": ["요약"], "try": "직접 해 보기 또는 null", "next": "다음 편 또는 null", "source": "1차 출처"}}
   ],
+  "cast": [{{"name": "카메라", "look": "그림 담당용 생김새(모양·색·표정 버릇). 이야기로 쓰는 편에서만, 아니면 빈 배열"}}],
   "sources": ["출처 언론사·기관명"],
   "shots": [{{"url": "https://...", "head": "화면 제목(20자 이내)", "caption": "이 화면에서 볼 것 한 줄", "after": 2}}],
   "photo": "server room" 또는 null,
@@ -149,25 +161,27 @@ DRAMA = """3. 재미 — 막장 드라마처럼: 한 편은 '길치봇'(자꾸 �
 """ + EXAMPLES
 
 # 주제별 기본 뼈대. 매번 똑같아지지 않게 한두 장은 바꿔도 된다.
-EXPLAINER_FAIRY = """# 이 게시물의 뼈대 (길치봇 동화 한 화. 기본 순서이며, 맞지 않는 장 한두 개는 빼거나 다른 type으로 바꿔도 된다)
-1. cover — 이야기 제목처럼, 길치봇이 겪은 이상한 장면 하나 (예: "지하주차장에서 길치봇의 지도가 멈췄다?")
-2. statement — 사건 (eyebrow "어느 날"). 언제·어디서 무엇을 하다가 무슨 일이 있었는지 + 길치봇의 짧은 대사
-3. quiz — 길치봇의 궁금증. 왜 그럴까? 보기 3개 (정답 하나, 그럴듯한 오답 둘)
-4. answer — 정답과 한두 문장 이유
-5. statement — 독자도 겪어 본 같은 원리의 장면 (eyebrow "여러분도?". 예: 지하주차장에서 멈추는 내비)
-6. steps 또는 vs — 그 일이 일어나는 과정을 장면처럼 3~4단계, 또는 헷갈리기 쉬운 두 가지 비교 (예: 카메라 vs 라이다)
-7. statement — 이야기의 끝: 길치봇이 깨달은 것과 로봇에겐 왜 중요한지 (eyebrow "그래서 길치봇은")
-8. summary — 오늘 배운 것 + 직접 해 보기 + 다음 화 예고(이야기 제목처럼, 예: "길치봇, 산에서 야호를 외치다") + 1차 출처"""
-EXPLAINER_DRAMA = """# 이 게시물의 뼈대 (길치봇 막장 드라마 한 화. 기본 순서이며, 맞지 않는 장 한두 개는 빼거나 다른 type으로 바꿔도 된다.
-#  eyebrow 는 감정 꼬리표로 쓴다: 예 "고구마 주의", "사이다", "집착 주의", "후회 엔딩")
-1. cover — 3초 안에 알아듣는 자극적인 한 줄: 누가 누구에게 무슨 짓을 (예: "날 길치라 비웃던 GPS, 지하주차장에서 잠수 탔다")
-2. statement — 고구마: 길치봇이 무시·경멸당하거나 버림받는 장면 + 악역의 대사
-3. quiz — 그런데 그때… 진실은? 보기 3개 (정답 하나, 그럴듯한 오답 둘)
-4. answer — 사이다: 진실 폭로. 정답과 한두 문장 이유
-5. statement — 집착(또는 능력)의 정체 = 원리. 독자도 겪어 본 일상 장면으로 (예: 산에서 "야호" 메아리)
-6. steps 또는 vs — 범행 수법·능력 재구성 3~4단계(단계마다 짧은 대사·감정), 또는 남주 vs 남주 비교
-7. statement — 사이다 엔딩: 경멸하던 쪽이 후회하거나 참교육당하는 장면 + 로봇에겐 왜 중요한지
-8. summary — 오늘의 진실 요약 + 직접 해 보기 + 다음 화 예고(새 인물 등장 떡밥, 고구마 한 스푼) + 1차 출처"""
+EXPLAINER_FAIRY = """# 이 게시물의 뼈대 (길치봇 동화를 인스타툰으로 한 화. 9장 안팎, 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
+1. cover — 이야기 제목처럼, 길치봇이 겪은 이상한 장면 하나 + draw (예: "지하주차장에서 길치봇의 지도가 멈췄다?")
+2. scene — 어느 날: 언제·어디서 무엇을 하다가 (내레이션 + 길치봇 대사)
+3. scene — 이상한 일이 벌어진 순간 (효과음 + 놀란 대사)
+4. quiz — 길치봇의 궁금증. 왜 그럴까? 보기 3개
+5. answer — 정답과 한두 문장 이유
+6. scene 또는 statement — 독자도 겪어 본 같은 원리의 장면
+7. steps 또는 vs — 원리를 장면처럼 3~4단계, 또는 헷갈리는 두 가지 비교
+8. scene — 이야기의 끝: 길치봇이 깨달은 것 + 로봇에겐 왜 중요한지
+9. summary — 오늘 배운 것 + 직접 해 보기 + 다음 화 예고 + 1차 출처"""
+EXPLAINER_DRAMA = """# 이 게시물의 뼈대 (길치봇 막장 드라마를 인스타툰으로 한 화. 9장 안팎. 설명보다 이야기가 먼저 —
+#  처음 세 장은 원리 설명 없이 이야기만, 고구마·사이다가 장마다 번갈아. 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
+1. cover — 3초 안에 알아듣는 자극적인 한 줄: 누가 누구에게 무슨 짓을 + draw (두 인물이 맞서는 강렬한 표지 그림)
+2. chat — 고구마: 메신저 대화. 읽씹·잠수·경멸 ("길치 주제에?"), 안 읽음 '1'
+3. scene — 고구마 폭발: 버림받은 길치봇 (비·밤·혼자, 눈물) 내레이션 + 대사
+4. scene — 새 인물 등장 (효과음, 반짝이 배경, 강렬한 첫 대사)
+5. quiz — 그런데 진실은? 보기 3개 (정답 하나, 그럴듯한 오답 둘)
+6. answer — 사이다: 진실 폭로. 정답과 한두 문장 이유 (여기서 처음 원리가 나온다)
+7. steps 또는 vs — 능력·범행 수법 = 원리 3~4단계 (단계마다 짧은 대사), 또는 남주 vs 남주 비교
+8. chat 또는 scene — 사이다 엔딩: 후회하는 쪽 ("돌아와") vs 차단하는 길치봇, 또는 참교육 장면
+9. summary — 오늘의 진실 요약 + 직접 해 보기 + 다음 화 예고(새 인물 등장 떡밥) + 1차 출처"""
 NEWS = """# 이 게시물의 뼈대 (로봇 소식 기본 순서. 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
 1. cover — 무엇이 나왔나 한 줄 (회사 발표 기준)
 2. statement — 무엇이 새로운지 (eyebrow "무엇이 새롭나")
@@ -282,6 +296,14 @@ def template_slides(content: dict[str, Any], art: list[str | None] | None = None
         elif t == "steps":
             out.append(("story", {**c, "kind": "steps", "title": s.get("title", ""),
                                   "steps": [x for x in s.get("steps") or [] if isinstance(x, dict)][:4], "art": a}))
+        elif t == "scene":
+            out.append(("story", {**c, "kind": "scene", "narration": s.get("narration"), "sfx": s.get("sfx"),
+                                  "lines": [x for x in s.get("lines") or [] if isinstance(x, dict) and x.get("text")][:2],
+                                  "art": a}))
+        elif t == "chat":
+            out.append(("story", {**c, "kind": "chat", "title": s.get("title") or "", "narration": s.get("narration"),
+                                  "messages": [x for x in s.get("messages") or [] if isinstance(x, dict) and x.get("text")][:8],
+                                  "art": None}))
         elif t == "summary":
             out.append(("story", {**c, "kind": "summary", "title": s.get("title", ""),
                                   "items": [str(x) for x in s.get("items") or []][:4], "try_it": s.get("try"),
@@ -319,6 +341,32 @@ ART_PROMPT = """너는 인스타그램 카드뉴스 일러스트레이터다. �
 # 출력 (JSON 하나만)
 {{"art": ["<svg ...>...</svg>", "..."]}}  (원고 장 수와 같은 개수, 순서대로)"""
 
+SCENE_PROMPT = """너는 인스타툰(인스타그램 웹툰) 작가다. 아래 컷 하나를 인라인 SVG 한 장으로 그려라.
+
+# 이번 컷
+종류: {kind} (cover = 표지 그림, scene = 웹툰 한 컷)
+글(카드에 따로 얹힘): {text}
+연출: {draw}
+
+# 등장인물 (모든 컷에서 같은 모양·색으로)
+- 길치봇(주인공): 흰 둥근 사각형 머리, 어두운 얼굴 화면에 동그란 눈 두 개(하나는 빙글빙글), 머리 위 안테나, 흰 몸통, 바퀴 두 개.
+{cast}
+- 의인화한 개념(카메라·라이다 등)은 그 기계의 실제 모양을 단순화한 몸에 눈·눈썹·입만 붙인다. 사람 얼굴·사람 몸으로 그리지 않는다.
+
+# 화풍 — {mood}
+- 웹툰 한 컷처럼 꽉 찬 장면: 배경까지 그린다(밤 골목, 비 오는 거리, 도시 야경, 고급 라운지 등 연출에 맞게).
+- 클로즈업·로우앵글·대각선 구도. 표정을 크게 과장한다(충격으로 커진 눈, 굵은 눈물 줄기, 식은땀, 꽉 다문 입, 반짝이는 눈).
+- 효과: 집중선·속도선, 번개 모양 충격선, 반짝이·빛 번짐(등장), 먹구름·빗줄기(고구마), 역광 실루엣, 그라데이션 조명.
+- 글자(<text>)·말풍선은 그리지 않는다 (카드에 따로 얹는다). 아래쪽 1/3에는 말풍선이 올라가니 얼굴·표정은 위쪽 2/3에.
+- 색: {palette} 에 분위기 색(검정 #05070D, 흰색 #FFFFFF, 밤 남색 #1B2A4A, 가로등 노랑 #FFD54A, 드라마 빨강 #FF4D6D)을 더해 쓴다.
+- 성적 표현·폭력·피·무기 금지. 실존 로고·제품·인물·캐릭터를 따라 그리지 않는다.
+- <svg viewBox="0 0 {w} {h}"> 하나. 18,000자 이내. 쓸 수 있는 태그: svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop.
+
+# 출력
+SVG 하나만 (설명·코드블록 없이)."""
+MOODS = {"drama": "막장 웹드라마처럼 과장되고 자극적으로", "fairy": "따뜻한 그림 동화처럼, 그래도 표정은 크게"}
+SCENE_SIZE = {"cover": (920, 640), "scene": (960, 960)}
+
 _SVG_TAGS = {"svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs",
              "lineargradient", "radialgradient", "stop"}
 _SVG_ATTRS = {"viewbox", "xmlns", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height",
@@ -327,7 +375,7 @@ _SVG_ATTRS = {"viewbox", "xmlns", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "
               "gradientunits", "gradienttransform", "fill-rule", "preserveaspectratio"}
 
 
-def clean_svg(svg: str) -> str | None:
+def clean_svg(svg: str, max_len: int = 12000) -> str | None:
     """모델이 쓴 SVG를 허용 목록으로 다시 만든다 (스크립트·외부 참조·이벤트 속성 제거). 못 읽으면 None."""
     import re
     import xml.etree.ElementTree as ET
@@ -363,24 +411,48 @@ def clean_svg(svg: str) -> str | None:
         return f"<{name} {' '.join(attrs)}>{inner}</{name}>"
 
     out = build(root)
-    return out if len(out) <= 12000 else None
+    return out if len(out) <= max_len else None
 
 
 def illustrate(content: dict[str, Any], cfg: dict[str, Any], theme: dict[str, str] | None) -> list[str | None]:
-    """장마다 내용에 맞는 일러스트(SVG). 실패하면 빈 목록 — 일러스트 없이도 카드는 나온다."""
+    """장마다 내용에 맞는 일러스트(SVG). 실패한 장은 None — 그림 없이도 카드는 나온다.
+    이야기 편(scene·chat 이 있는 원고)은 표지·웹툰 컷을 한 장씩 따로 크게 그리고, 나머지 작은 그림은 한 번에 그린다.
+    시간 제한은 두지 않는다 (사용자 요청 2026-12-28: 그림이 빠지는 것보다 오래 걸리는 게 낫다)."""
     t = theme or {}
     palette = ", ".join(f"{k} {v}" for k, v in t.items() if k in ("accent", "ink", "surface", "muted", "paper")) \
         or "accent #6D4AFF, ink #1E1A33, surface #FFFFFF, muted #686285"
-    slides = json.dumps([{k: s.get(k) for k in ("type", "title", "subtitle", "eyebrow", "lead", "body", "items", "value", "label",
-                                              "choices", "left", "right", "steps")}
-                         for s in content["slides"][:10]], ensure_ascii=False)
-    try:
-        data = parse_json(call_claude(ART_PROMPT.format(h_cover=640, h_body=420, palette=palette, slides=slides),
-                                      {**cfg, "timeout_seconds": max(int(cfg.get("timeout_seconds", 300)), 1200)}))
-    except Exception as e:  # noqa: BLE001
-        log.warning("일러스트 생성 실패, 일러스트 없이 진행: %s", e)
-        return []
-    return [clean_svg(a) if isinstance(a, str) else None for a in data.get("art") or []]
+    run = {**cfg, "timeout_seconds": None}
+    slides = [s for s in content["slides"][:10] if isinstance(s, dict)]
+    art: list[str | None] = [None] * len(slides)
+    story = any(s.get("type") in ("scene", "chat") for s in slides)
+    big = [i for i, s in enumerate(slides) if story and s.get("type") in SCENE_SIZE]
+    cast = "\n".join(f"- {c.get('name')}: {c.get('look')}" for c in content.get("cast") or [] if isinstance(c, dict))
+    mood = MOODS["fairy" if str(cfg.get("story")) == "동화" else "drama"]
+    for i in big:
+        s = slides[i]
+        w, h = SCENE_SIZE[s["type"]]
+        text = json.dumps({k: s.get(k) for k in ("title", "subtitle", "narration", "lines", "sfx") if s.get(k)}, ensure_ascii=False)
+        try:
+            out = call_claude(SCENE_PROMPT.format(kind=s["type"], text=text, draw=s.get("draw") or text, cast=cast,
+                                                  mood=mood, palette=palette, w=w, h=h), run)
+            m = re.search(r"<svg[\s\S]*</svg>", out)
+            art[i] = clean_svg(m.group(0), max_len=24000) if m else None
+        except Exception as e:  # noqa: BLE001
+            log.warning("%d장 그림 실패, 그림 없이 진행: %s", i + 1, e)
+        if not art[i]:
+            log.warning("%d장 그림을 못 읽음 — 그림 없이", i + 1)
+    small = [i for i, s in enumerate(slides) if i not in big and s.get("type") not in ("quiz", "summary", "chat", "scene")]
+    if small:
+        brief = json.dumps([{k: slides[i].get(k) for k in ("type", "title", "subtitle", "eyebrow", "lead", "body", "items", "value",
+                                                            "label", "choices", "left", "right", "steps", "draw")}
+                            for i in small], ensure_ascii=False)
+        try:
+            data = parse_json(call_claude(ART_PROMPT.format(h_cover=640, h_body=420, palette=palette, slides=brief), run))
+            for i, a in zip(small, data.get("art") or [], strict=False):
+                art[i] = clean_svg(a) if isinstance(a, str) else None
+        except Exception as e:  # noqa: BLE001
+            log.warning("일러스트 생성 실패, 일러스트 없이 진행: %s", e)
+    return art
 
 
 def free_design(content: dict[str, Any], cfg: dict[str, Any], out_dir: Path) -> list[Path]:
@@ -434,7 +506,7 @@ def make_topic(topic: str, cfg: dict[str, Any], out_dir: Path, design: str = "te
                topic_key: str | None = None) -> tuple[dict[str, Any], list[Path]]:
     """topic_key(tech·project 등)를 주면 원고의 'shots' 주소를 찍어 '실제 화면' 장으로 끼운다."""
     story, skeleton = story_for(topic_key, cfg)
-    content = research(topic, cfg, skeleton=skeleton, story=story)
+    content = research(topic, cfg, n_max=10 if topic_key in STORY_TOPICS else 8, skeleton=skeleton, story=story)
     (out_dir.parent / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
     if design == "free":
         return content, free_design(content, cfg, out_dir)

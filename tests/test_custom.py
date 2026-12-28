@@ -139,7 +139,7 @@ def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
     monkeypatch.setattr(custom, "call_claude", lambda p, cfg: seen.append(p) or json.dumps(_script()))
     story, skeleton = custom.story_for("basics", {})
     custom.research("주제", {"command": ["claude"]}, attempts=1, skeleton=skeleton, story=story)
-    assert "막장 드라마 한 화" in seen[0] and seen[0].index("뼈대") < seen[0].index("# 출력")
+    assert "막장 드라마를 인스타툰으로 한 화" in seen[0] and seen[0].index("뼈대") < seen[0].index("# 출력")
     assert "{story}" not in seen[0] and "3. 재미 — 막장 드라마처럼" in seen[0]
 
 
@@ -152,3 +152,51 @@ def test_story_style_follows_config_and_news_stays_factual():
     assert custom.story_for("news", {"story": "드라마"}) == (custom.PLAIN, custom.NEWS)  # 실존 회사가 나오는 소식은 이야기로 꾸미지 않는다
     for text in (custom.FAIRY, custom.DRAMA):
         assert "과학 사실·숫자·출처는 실제 그대로" in text and "실존 인물·회사·제품" in text
+
+
+def test_scene_and_chat_slides():
+    from uploader import custom
+
+    content = {"sources": ["x"], "slides": [
+        {"type": "scene", "narration": "그날 밤", "sfx": "쾅!", "draw": "비 오는 골목",
+         "lines": [{"who": "길치봇", "text": "안 보여"}, {"who": "라이다", "text": "내가 잴게", "tone": "shout"}, {"text": "셋째는 버림"}]},
+        {"type": "chat", "title": "카메라 오빠", "messages": [{"from": "me", "text": "어디야?", "unread": True}, {"from": "them"}]},
+    ]}
+    (_, scene), (_, chat) = custom.template_slides(content, ["<svg/>", "<svg/>"])
+    assert scene["kind"] == "scene" and scene["art"] == "<svg/>" and len(scene["lines"]) == 2 and scene["sfx"] == "쾅!"
+    assert chat["kind"] == "chat" and chat["art"] is None and chat["messages"] == [{"from": "me", "text": "어디야?", "unread": True}]
+
+
+def test_style_allows_two_webtoon_panels_in_a_row_and_ignores_drawing_notes():
+    from uploader.caption import style_problems
+
+    def script(types, draw="짧음"):
+        return {"slides": [{"type": t, "title": "t", "draw": draw} for t in types] + [{"type": "summary", "title": "s"}]}
+
+    assert not style_problems(script(["cover", "scene", "scene", "statement"]))
+    assert any("같은 형식(scene)" in p for p in style_problems(script(["cover", "scene", "scene", "scene"])))
+    assert not style_problems(script(["cover", "scene"], draw="아주 긴 그림 연출 " * 20))  # 연출 메모는 카드에 안 찍힌다
+
+
+def test_story_illustrations_are_drawn_one_panel_at_a_time_without_time_limit(monkeypatch):
+    import json
+
+    from uploader import custom
+
+    calls = []
+
+    def fake(prompt, cfg):
+        calls.append((prompt, cfg["timeout_seconds"]))
+        if "인스타툰" in prompt:
+            return '설명 <svg viewBox="0 0 960 960"><rect width="10" height="10"/></svg> 끝'
+        return json.dumps({"art": ['<svg viewBox="0 0 900 420"><circle r="3"/></svg>']})
+
+    monkeypatch.setattr(custom, "call_claude", fake)
+    content = {"cast": [{"name": "라이다", "look": "원통 몸, 날카로운 눈"}], "slides": [
+        {"type": "cover", "title": "표지", "draw": "맞서는 둘"}, {"type": "chat", "title": "오빠", "messages": []},
+        {"type": "scene", "narration": "밤", "draw": "골목"}, {"type": "answer", "value": "답"}, {"type": "summary", "title": "s"}]}
+    art = custom.illustrate(content, {"command": ["claude"], "timeout_seconds": 300}, None)
+    assert [a is not None for a in art] == [True, False, True, True, False]
+    assert all(t is None for _, t in calls)                       # 시간 제한 없음
+    assert sum("인스타툰" in p for p, _ in calls) == 2              # 표지·컷은 한 장씩
+    assert "라이다: 원통 몸" in calls[0][0] and "막장" in calls[0][0]  # 인물 설정·분위기가 그림 지시에

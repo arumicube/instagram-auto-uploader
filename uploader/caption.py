@@ -82,7 +82,7 @@ def style_problems(content: dict[str, Any]) -> list[str]:
     types = [s.get("type") for s in slides]
     out = []
     for i in range(1, len(types)):
-        if types[i] == types[i - 1]:
+        if types[i] == types[i - 1] and not (types[i] == "scene" and (i < 2 or types[i - 2] != "scene")):  # 웹툰 컷은 두 장까지 연달아
             out.append(f"{i}·{i + 1}장이 같은 형식({types[i]})")
     if types.count("points") > 1:
         out.append(f"points 장이 {types.count('points')}장 (1장까지)")
@@ -97,7 +97,7 @@ def style_problems(content: dict[str, Any]) -> list[str]:
             yield x
         elif isinstance(x, dict):
             for k, v in x.items():
-                if k not in ("source", "photo", "type"):
+                if k not in ("source", "photo", "type", "draw", "look", "tone", "from", "time"):  # 그림 연출·설정은 카드에 안 찍힘
                     yield from texts(v)
         elif isinstance(x, list):
             for v in x:

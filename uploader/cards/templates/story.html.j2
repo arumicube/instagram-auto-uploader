@@ -1,6 +1,7 @@
 {% extends "base.html.j2" %}
 {# 웹 조사 카드뉴스. 장마다 형식을 바꿔 한 장에 한 메시지만 보이게 한다.
-   kind = cover | statement | quiz | answer | vs | steps | points | stat | summary.
+   kind = cover | statement | quiz | answer | vs | steps | points | stat | summary
+        | scene (웹툰 한 컷: 내레이션 + 큰 그림 + 말풍선·효과음) | chat (메신저 대화 캡처처럼).
    [[말]] 은 강조색(hl 필터). 글이 끝난 아래 공간에 Claude가 그린 일러스트(art, 인라인 SVG) — 자리가 모자라면
    points·stat 은 오른쪽 위 작은 그림, 나머지는 그림을 뺀다. quiz 에는 고정 마스코트(길치봇, mascot.svg.j2). #}
 {% block style %}
@@ -73,6 +74,48 @@
   .try b, .next b { color: var(--accent); font-weight: 900; }
   .next { margin-top: 30px; font-size: 34px; font-weight: 800; line-height: 1.4; word-break: keep-all; }
   .source { margin-top: 14px; font-size: 26px; font-weight: 500; color: var(--muted); line-height: 1.45; word-break: keep-all; }
+  /* 웹툰 한 컷 */
+  .narr { margin-top: 34px; align-self: flex-start; max-width: 100%; background: var(--ink); color: var(--paper);
+    font-size: 38px; font-weight: 800; line-height: 1.4; padding: 16px 26px; border-left: 12px solid var(--accent);
+    word-break: keep-all; }
+  .panel { position: absolute; left: 56px; right: 56px; border-radius: 30px; overflow: hidden; display: none;
+    background: radial-gradient(120% 90% at 50% 20%, color-mix(in srgb, var(--accent) 22%, #0B1020) 0%, #05070D 100%);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .panel svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .sfx { position: absolute; top: 26px; right: 34px; font-size: 108px; font-weight: 900; color: #FFD54A; transform: rotate(-9deg);
+    letter-spacing: -0.04em; -webkit-text-stroke: 5px #05070D; paint-order: stroke fill; text-shadow: 6px 6px 0 #FF4D6D; z-index: 2; }
+  .bubbles { position: absolute; left: 30px; right: 30px; bottom: 30px; display: flex; flex-direction: column; gap: 18px; z-index: 2; }
+  .bubble { position: relative; max-width: 82%; align-self: flex-start; background: #FFFFFF; color: #111827; border-radius: 34px;
+    padding: 20px 30px 22px; font-size: 40px; font-weight: 800; line-height: 1.35; word-break: keep-all;
+    box-shadow: 0 6px 0 rgba(0,0,0,.35); }
+  .bubble:nth-child(even) { align-self: flex-end; }
+  .bubble::after { content: ""; position: absolute; bottom: -18px; left: 46px; border: 14px solid transparent; border-top: 20px solid #FFFFFF; border-bottom: 0; }
+  .bubble:nth-child(even)::after { left: auto; right: 46px; }
+  .bubble .who { display: block; font-size: 25px; font-weight: 900; color: var(--accent); margin-bottom: 4px;
+    filter: brightness(.75); }
+  .bubble .hl { color: #E11D48; }
+  .bubble.shout { border: 6px solid #FF4D6D; font-size: 46px; transform: rotate(-1.5deg); }
+  .bubble.shout .who { color: #FF4D6D; filter: none; }
+  /* 메신저 대화 */
+  .chat { position: absolute; left: 70px; right: 70px; border-radius: 34px; overflow: hidden; display: none; flex-direction: column;
+    background: color-mix(in srgb, var(--surface) 82%, var(--paper)); box-shadow: 0 0 0 3px var(--rule); }
+  .chat-head { flex: none; display: flex; align-items: center; gap: 18px; padding: 22px 30px; background: var(--surface);
+    font-size: 34px; font-weight: 800; }
+  .chat-head .back { font-size: 46px; font-weight: 400; color: var(--muted); line-height: 1; }
+  .chat-head .dot { margin-left: auto; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+  .chat-body { flex: 1; min-height: 0; padding: 26px 26px 30px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; }
+  .msg { display: flex; align-items: flex-end; gap: 12px; }
+  .msg.me { flex-direction: row-reverse; }
+  .msg .ava { flex: none; align-self: flex-start; width: 64px; height: 64px; border-radius: 22px; background: var(--accent); color: var(--surface);
+    font-size: 30px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+  .msg .txt { max-width: 74%; padding: 18px 24px; border-radius: 26px; font-size: 35px; font-weight: 700; line-height: 1.4; word-break: keep-all;
+    background: color-mix(in srgb, var(--ink) 14%, var(--surface)); color: var(--ink); }
+  .msg.me .txt { background: var(--accent); color: var(--surface); }
+  .msg .stamp { display: flex; flex-direction: column; align-items: flex-end; font-size: 21px; color: var(--muted); font-weight: 600; gap: 2px; }
+  .msg.them .stamp { align-items: flex-start; }
+  .msg .unread { color: #FF4D6D; font-weight: 900; font-size: 24px; }
+  .sys { align-self: center; font-size: 26px; font-weight: 700; color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent);
+    padding: 8px 22px; border-radius: 999px; }
   .art { position: absolute; left: 80px; right: 80px; display: none; align-items: center; justify-content: center; z-index: 0; }
   .art svg { width: 100%; height: 100%; }
   {% if photo %}
@@ -147,6 +190,10 @@
     <div class="value">{{ value }}</div>
     {% if label %}<div class="label">{{ label }}</div>{% endif %}
     {% if body %}<div class="lead">{{ body|hl }}</div>{% endif %}
+  {% elif kind == "scene" %}
+    {% if narration %}<div class="narr">{{ narration|hl }}</div>{% else %}<div style="height: 8px"></div>{% endif %}
+  {% elif kind == "chat" %}
+    {% if narration %}<div class="narr">{{ narration|hl }}</div>{% else %}<div style="height: 8px"></div>{% endif %}
   {% else %}
     <h1>{{ title|hl }}</h1>
     {% if lead %}<div class="lead">{{ lead|hl }}</div>{% endif %}
@@ -157,8 +204,35 @@
       </div>{% endfor %}
     </div>{% endif %}
   {% endif %}
+  {% if kind == "scene" %}<div class="panel" id="panel">{{ art|safe if art else "" }}
+    {% if sfx %}<div class="sfx">{{ sfx }}</div>{% endif %}
+    {% if lines %}<div class="bubbles">{% for l in lines %}<div class="bubble{{ ' shout' if l.tone == 'shout' else '' }}">{% if l.who %}<span class="who">{{ l.who }}</span>{% endif %}{{ l.text|hl }}</div>{% endfor %}</div>{% endif %}
+  </div>{% endif %}
+  {% if kind == "chat" %}<div class="chat" id="chat">
+    <div class="chat-head"><span class="back">‹</span><span>{{ title }}</span><span class="dot"></span></div>
+    <div class="chat-body" id="chat-body">{% for m in messages %}
+      {% if m.get("from") == "system" %}<div class="sys">{{ m.text }}</div>
+      {% else %}<div class="msg {{ 'me' if m.get('from') == 'me' else 'them' }}">
+        {% if m.get("from") != "me" %}<div class="ava">{{ (title or "?")[:1] }}</div>{% endif %}
+        <div class="txt">{{ m.text|hl }}</div>
+        <div class="stamp">{% if m.get("from") == "me" and m.get("unread") %}<span class="unread">1</span>{% endif %}{% if m.get("time") %}<span>{{ m.time }}</span>{% endif %}</div>
+      </div>{% endif %}
+    {% endfor %}</div>
+  </div>{% endif %}
+  {% if kind in ("scene", "chat") %}<script>
+    // 내레이션 아래부터 하단 문구 위까지를 컷(대화창)으로 채운다. 대화가 넘치면 글자를 줄인다.
+    document.fonts.ready.then(() => {
+      const main = document.querySelector('.fit'), foot = document.querySelector('.foot');
+      const box = document.getElementById('{{ "panel" if kind == "scene" else "chat" }}');
+      const top = main.getBoundingClientRect().bottom + 26, bottom = foot.getBoundingClientRect().top - 26;
+      box.style.top = top + 'px'; box.style.height = (bottom - top) + 'px'; box.style.display = 'flex';
+      const svg = box.querySelector(':scope > svg'); if (svg) svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+      const body = document.getElementById('chat-body');
+      if (body) { let z = 1; while (body.scrollHeight > body.clientHeight + 1 && z > 0.6) { z -= 0.04; body.style.zoom = z; } }
+    });
+  </script>{% endif %}
   {% if kind == "quiz" %}<div class="mascot" data-decor>{% include "mascot.svg.j2" %}</div>{% endif %}
-  {% if art %}<div class="art" id="art" data-decor>{{ art|safe }}</div>
+  {% if art and kind not in ("scene", "chat") %}<div class="art" id="art" data-decor>{{ art|safe }}</div>
   <script>
     // 글이 끝난 곳부터 하단 문구 위까지 남는 공간에 일러스트를 맞춘다
     document.fonts.ready.then(() => {
