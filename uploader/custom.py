@@ -376,7 +376,7 @@ def illustrate(content: dict[str, Any], cfg: dict[str, Any], theme: dict[str, st
                          for s in content["slides"][:10]], ensure_ascii=False)
     try:
         data = parse_json(call_claude(ART_PROMPT.format(h_cover=640, h_body=420, palette=palette, slides=slides),
-                                      {**cfg, "timeout_seconds": max(int(cfg.get("timeout_seconds", 300)), 600)}))
+                                      {**cfg, "timeout_seconds": max(int(cfg.get("timeout_seconds", 300)), 1200)}))
     except Exception as e:  # noqa: BLE001
         log.warning("일러스트 생성 실패, 일러스트 없이 진행: %s", e)
         return []
