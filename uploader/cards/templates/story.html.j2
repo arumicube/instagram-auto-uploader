@@ -1,7 +1,7 @@
 {% extends "base.html.j2" %}
 {# 웹 조사 카드뉴스. 장마다 형식을 바꿔 한 장에 한 메시지만 보이게 한다.
    kind = cover | statement | quiz | answer | vs | steps | points | stat | summary
-        | scene (웹툰 한 컷: 내레이션 + 큰 그림 + 말풍선·효과음) | chat (메신저 대화 캡처처럼).
+        | scene (웹툰 한 컷: 내레이션 + '진짜 과학' 한 줄 + 큰 그림 + 말풍선·효과음) | chat (메신저 대화 캡처처럼).
    [[말]] 은 강조색(hl 필터). 글이 끝난 아래 공간에 Claude가 그린 일러스트(art, 인라인 SVG) — 자리가 모자라면
    points·stat 은 오른쪽 위 작은 그림, 나머지는 그림을 뺀다. quiz 에는 고정 마스코트(길치봇, mascot.svg.j2). #}
 {% block style %}
@@ -72,12 +72,19 @@
   .try { margin-top: 30px; padding: 24px 28px; border-radius: 22px; border: 3px dashed var(--accent); font-size: 32px; font-weight: 600;
     line-height: 1.5; word-break: keep-all; }
   .try b, .next b { color: var(--accent); font-weight: 900; }
-  .next { margin-top: 30px; font-size: 34px; font-weight: 800; line-height: 1.4; word-break: keep-all; }
+  .next { margin-top: 30px; font-size: 36px; font-weight: 800; line-height: 1.4; word-break: keep-all;
+    padding: 24px 30px; border-radius: 22px; background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    border-left: 12px solid var(--accent); }
+  .next b { display: block; font-size: 26px; letter-spacing: .04em; margin-bottom: 4px; }
   .source { margin-top: 14px; font-size: 26px; font-weight: 500; color: var(--muted); line-height: 1.45; word-break: keep-all; }
   /* 웹툰 한 컷 */
   .narr { margin-top: 34px; align-self: flex-start; max-width: 100%; background: var(--ink); color: var(--paper);
     font-size: 38px; font-weight: 800; line-height: 1.4; padding: 16px 26px; border-left: 12px solid var(--accent);
     word-break: keep-all; }
+  .fact { margin-top: 18px; align-self: flex-start; max-width: 100%; font-size: 32px; font-weight: 700; line-height: 1.45;
+    word-break: keep-all; background: var(--surface); border-radius: 18px; padding: 14px 24px; }
+  .fact b { display: inline-block; background: var(--accent); color: var(--surface); font-weight: 900; font-size: 26px;
+    padding: 2px 14px; border-radius: 10px; margin-right: 12px; vertical-align: 3px; }
   .panel { position: absolute; left: 56px; right: 56px; border-radius: 30px; overflow: hidden; display: none;
     background: radial-gradient(120% 90% at 50% 20%, color-mix(in srgb, var(--accent) 22%, #0B1020) 0%, #05070D 100%);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent); }
@@ -184,8 +191,8 @@
     <div class="kicker">한 장 요약</div>
     <h1 style="margin-top: 22px">{{ title|hl }}</h1>
     <div class="checks">{% for x in items %}<div class="check"><svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" style="fill: var(--accent)"/><path d="M14 23.5l6.5 6.5 12-13" fill="none" style="stroke: var(--surface)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>{{ x|hl }}</span></div>{% endfor %}</div>
+    {% if next %}<div class="next"><b>다음 편</b>{{ next|hl }}</div>{% endif %}
     {% if try_it %}<div class="try"><b>직접 해 보기</b> · {{ try_it|hl }}</div>{% endif %}
-    {% if next %}<div class="next"><b>다음 편</b> · {{ next|hl }}</div>{% endif %}
     {% if source %}<div class="source">출처 · {{ source }}</div>{% endif %}
   {% elif kind == "stat" %}
     <h1>{{ title|hl }}</h1>
@@ -194,6 +201,7 @@
     {% if body %}<div class="lead">{{ body|hl }}</div>{% endif %}
   {% elif kind == "scene" %}
     {% if narration %}<div class="narr">{{ narration|hl }}</div>{% else %}<div style="height: 8px"></div>{% endif %}
+    {% if fact %}<div class="fact"><b>{{ fact_label or "진짜 과학" }}</b>{{ fact|hl }}</div>{% endif %}
   {% elif kind == "chat" %}
     {% if narration %}<div class="narr">{{ narration|hl }}</div>{% else %}<div style="height: 8px"></div>{% endif %}
   {% else %}
@@ -228,7 +236,7 @@
       const box = document.getElementById('{{ "panel" if kind == "scene" else "chat" }}');
       const top = main.getBoundingClientRect().bottom + 26, bottom = foot.getBoundingClientRect().top - 26;
       box.style.top = top + 'px'; box.style.height = (bottom - top) + 'px'; box.style.display = 'flex';
-      const svg = box.querySelector(':scope > svg'); if (svg) svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+      const svg = box.querySelector(':scope > svg'); if (svg) svg.setAttribute('preserveAspectRatio', 'xMidYMin slice');  // 컷이 낮으면 말풍선이 덮는 아래쪽을 자른다
       const body = document.getElementById('chat-body');
       if (body) {
         // 메시지가 적으면 글자를 키워 대화창을 채우고(최대 1.35배), 넘치면 줄인다(최소 0.6배)

@@ -82,13 +82,14 @@ def style_problems(content: dict[str, Any]) -> list[str]:
     types = [s.get("type") for s in slides]
     out = []
     for i in range(1, len(types)):
-        if types[i] == types[i - 1] and not (types[i] == "scene" and (i < 2 or types[i - 2] != "scene")):  # 웹툰 컷은 두 장까지 연달아
+        if types[i] == types[i - 1] and not (types[i] == "scene" and types[max(0, i - 3):i].count("scene") < 3):  # 웹툰 컷은 세 장까지 연달아
             out.append(f"{i}·{i + 1}장이 같은 형식({types[i]})")
     if types.count("points") > 1:
         out.append(f"points 장이 {types.count('points')}장 (1장까지)")
     for i, t in enumerate(types):
-        if t == "quiz" and (i + 1 >= len(types) or types[i + 1] != "answer"):
-            out.append(f"{i + 1}장 quiz 다음이 answer가 아님")
+        reveal = i + 1 < len(types) and (types[i + 1] == "answer" or types[i + 1] == "scene" and slides[i + 1].get("fact"))
+        if t == "quiz" and not reveal:  # 이야기 편은 정답을 터뜨리는 웹툰 컷(fact 있음)도 된다
+            out.append(f"{i + 1}장 quiz 다음이 answer(또는 정답 컷)가 아님")
     if types and types[-1] != "summary":
         out.append("마지막 장이 summary가 아님")
 

@@ -96,7 +96,7 @@ def test_style_problems_want_variety_and_short_text():
     bad = {"slides": [{"type": "cover"}, {"type": "points"}, {"type": "points"}, {"type": "quiz"},
                       {"type": "statement", "title": "[[" + "가" * 71 + "]]"}]}
     got = " | ".join(style_problems(bad))
-    assert "같은 형식(points)" in got and "points 장이 2장" in got and "quiz 다음이 answer가 아님" in got
+    assert "같은 형식(points)" in got and "points 장이 2장" in got and "quiz 다음이 answer(또는 정답 컷)가 아님" in got
     assert "마지막 장이 summary가 아님" in got and "70자를 넘음" in got
 
 
@@ -141,6 +141,10 @@ def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
     custom.research("주제", {"command": ["claude"]}, attempts=1, skeleton=skeleton, story=story)
     assert "막장 드라마를 인스타툰으로 한 화" in seen[0] and seen[0].index("뼈대") < seen[0].index("# 출력")
     assert "{story}" not in seen[0] and "3. 재미 — 막장 드라마처럼" in seen[0]
+    # 이야기 편은 끝까지 웹툰: 원리도 컷 속 대사 + fact 한 줄로, 강의 화면은 뼈대에 없다
+    body = [ln for ln in custom.EXPLAINER_DRAMA.splitlines() if ln[:2].rstrip(".").isdigit()]
+    assert not any(t in ln.split("—")[0] for ln in body for t in ("answer", "steps", "vs", "stat", "statement", "points"))
+    assert sum("scene + fact" in ln for ln in body) >= 3 and "fact(진짜 과학 한 줄" in seen[0]
 
 
 def test_story_style_follows_config_and_news_stays_factual():
@@ -158,24 +162,32 @@ def test_scene_and_chat_slides():
     from uploader import custom
 
     content = {"sources": ["x"], "slides": [
-        {"type": "scene", "narration": "그날 밤", "sfx": "쾅!", "draw": "비 오는 골목",
+        {"type": "scene", "narration": "그날 밤", "sfx": "쾅!", "draw": "비 오는 골목", "fact": "라이다는 빛을 직접 쏜다",
          "lines": [{"who": "길치봇", "text": "안 보여"}, {"who": "라이다", "text": "내가 잴게", "tone": "shout"}, {"text": "셋째는 버림"}]},
         {"type": "chat", "title": "카메라 오빠", "messages": [{"from": "me", "text": "어디야?", "unread": True}, {"from": "them"}]},
+        {"type": "quiz", "title": "왜?", "choices": ["a", "b"]},
+        {"type": "scene", "lines": [{"who": "라이다", "text": "빛이 없어서야"}], "fact": "정답: 카메라는 주변 빛이 있어야 찍힌다"},
     ]}
-    (_, scene), (_, chat) = custom.template_slides(content, ["<svg/>", "<svg/>"])
+    (_, scene), (_, chat), _, (_, reveal) = custom.template_slides(content, ["<svg/>", "<svg/>", None, None])
     assert scene["kind"] == "scene" and scene["art"] == "<svg/>" and len(scene["lines"]) == 2 and scene["sfx"] == "쾅!"
+    assert scene["fact"] == "라이다는 빛을 직접 쏜다" and scene["fact_label"] == "진짜 과학"
+    assert reveal["fact_label"] == "정답"  # 퀴즈 바로 뒤 컷은 정답 폭로
+    assert reveal["fact"] == "카메라는 주변 빛이 있어야 찍힌다"  # 머리말이 두 번 찍히지 않게
     assert chat["kind"] == "chat" and chat["art"] is None and chat["messages"] == [{"from": "me", "text": "어디야?", "unread": True}]
 
 
-def test_style_allows_two_webtoon_panels_in_a_row_and_ignores_drawing_notes():
+def test_style_allows_three_webtoon_panels_in_a_row_and_ignores_drawing_notes():
     from uploader.caption import style_problems
 
-    def script(types, draw="짧음"):
-        return {"slides": [{"type": t, "title": "t", "draw": draw} for t in types] + [{"type": "summary", "title": "s"}]}
+    def script(types, draw="짧음", fact=None):
+        return {"slides": [{"type": t, "title": "t", "draw": draw, "fact": fact} for t in types] + [{"type": "summary", "title": "s"}]}
 
-    assert not style_problems(script(["cover", "scene", "scene", "statement"]))
-    assert any("같은 형식(scene)" in p for p in style_problems(script(["cover", "scene", "scene", "scene"])))
+    assert not style_problems(script(["cover", "scene", "scene", "scene", "chat", "scene", "scene"]))
+    assert any("같은 형식(scene)" in p for p in style_problems(script(["cover", "scene", "scene", "scene", "scene"])))
     assert not style_problems(script(["cover", "scene"], draw="아주 긴 그림 연출 " * 20))  # 연출 메모는 카드에 안 찍힌다
+    # 이야기 편: 퀴즈 다음에 정답을 터뜨리는 컷(fact 있음)이 와도 된다. fact 없는 컷은 안 됨
+    assert not style_problems(script(["cover", "quiz", "scene"], fact="정답 한 줄"))
+    assert any("quiz 다음이" in p for p in style_problems(script(["cover", "quiz", "scene"])))
 
 
 def test_story_illustrations_are_drawn_one_panel_at_a_time_without_time_limit(monkeypatch):
