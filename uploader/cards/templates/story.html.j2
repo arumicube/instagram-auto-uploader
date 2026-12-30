@@ -1,7 +1,8 @@
 {% extends "base.html.j2" %}
 {# 웹 조사 카드뉴스. 장마다 형식을 바꿔 한 장에 한 메시지만 보이게 한다.
    kind = cover | statement | quiz | answer | vs | steps | points | stat | summary
-        | scene (웹툰 한 컷: 내레이션 + '진짜 과학' 한 줄 + 큰 그림 + 말풍선·효과음) | chat (메신저 대화 캡처처럼).
+        | scene (웹툰 한 컷: 내레이션 + '진짜 과학' 한 줄 + 큰 그림 + 말풍선·효과음) | chat (메신저 대화 캡처처럼)
+        | explain (교과서 한 장: 정의 + 실제 모습 설명 그림 + 번호 이름표).
    [[말]] 은 강조색(hl 필터). 글이 끝난 아래 공간에 Claude가 그린 일러스트(art, 인라인 SVG) — 자리가 모자라면
    points·stat 은 오른쪽 위 작은 그림, 나머지는 그림을 뺀다. quiz 에는 고정 마스코트(길치봇, mascot.svg.j2). #}
 {% block style %}
@@ -103,6 +104,20 @@
   .bubble .hl { color: #E11D48; }
   .bubble.shout { border: 6px solid #FF4D6D; font-size: 46px; transform: rotate(-1.5deg); }
   .bubble.shout .who { color: #FF4D6D; filter: none; }
+  /* 교과서 한 장 */
+  .where { margin-top: 18px; align-self: flex-start; font-size: 30px; font-weight: 700; line-height: 1.4; word-break: keep-all;
+    color: var(--muted); }
+  .where b { color: var(--accent); font-weight: 900; margin-right: 12px; }
+  .diagram { position: absolute; left: 56px; right: 56px; border-radius: 30px; display: none; align-items: center; justify-content: center;
+    padding: 18px; box-sizing: border-box; background: color-mix(in srgb, var(--surface) 70%, transparent); box-shadow: 0 0 0 3px var(--rule); }
+  .diagram svg { width: 100%; height: 100%; }
+  .legend { position: absolute; left: 56px; right: 56px; display: grid; gap: 16px;
+    grid-template-columns: repeat({{ (parts or [])|length or 1 }}, 1fr); }
+  .part { background: var(--surface); border-radius: 20px; padding: 18px 22px; border-top: 8px solid var(--accent); }
+  .part-head { display: flex; align-items: center; gap: 12px; font-size: 32px; font-weight: 900; line-height: 1.25; word-break: keep-all; }
+  .part-head b { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--surface);
+    font-size: 25px; display: flex; align-items: center; justify-content: center; }
+  .part-body { margin-top: 8px; font-size: 27px; font-weight: 600; color: var(--muted); line-height: 1.4; word-break: keep-all; }
   /* 메신저 대화 */
   .chat { position: absolute; left: 70px; right: 70px; border-radius: 34px; overflow: hidden; display: none; flex-direction: column;
     background: color-mix(in srgb, var(--surface) 82%, var(--paper)); box-shadow: 0 0 0 3px var(--rule); }
@@ -204,6 +219,11 @@
     {% if fact %}<div class="fact"><b>{{ fact_label or "진짜 과학" }}</b>{{ fact|hl }}</div>{% endif %}
   {% elif kind == "chat" %}
     {% if narration %}<div class="narr">{{ narration|hl }}</div>{% else %}<div style="height: 8px"></div>{% endif %}
+  {% elif kind == "explain" %}
+    <div class="kicker">교과서 한 장</div>
+    <h1 style="margin-top: 22px">{{ title|hl }}</h1>
+    {% if body %}<div class="lead">{{ body|hl }}</div>{% endif %}
+    {% if where %}<div class="where"><b>실제로는</b>{{ where|hl }}</div>{% endif %}
   {% else %}
     <h1>{{ title|hl }}</h1>
     {% if lead %}<div class="lead">{{ lead|hl }}</div>{% endif %}
@@ -229,14 +249,25 @@
       </div>{% endif %}
     {% endfor %}</div>
   </div>{% endif %}
-  {% if kind in ("scene", "chat") %}<script>
-    // 내레이션 아래부터 하단 문구 위까지를 컷(대화창)으로 채운다. 대화가 넘치면 글자를 줄인다.
+  {% if kind == "explain" %}{% if art %}<div class="diagram" id="panel">{{ art|safe }}</div>{% endif %}
+    {% if parts %}<div class="legend" id="legend">{% for x in parts %}<div class="part"><div class="part-head"><b>{{ loop.index }}</b><span>{{ x.head|hl }}</span></div>{% if x.body %}<div class="part-body">{{ x.body|hl }}</div>{% endif %}</div>{% endfor %}</div>{% endif %}
+  {% endif %}
+  {% if kind in ("scene", "chat", "explain") %}<script>
+    // 내레이션 아래부터 하단 문구 위까지를 컷(대화창·설명 그림)으로 채운다. 대화가 넘치면 글자를 줄인다.
+    // 교과서 한 장은 번호 이름표를 하단 문구 바로 위에 두고, 그 사이를 설명 그림으로.
     document.fonts.ready.then(() => {
       const main = document.querySelector('.fit'), foot = document.querySelector('.foot');
-      const box = document.getElementById('{{ "panel" if kind == "scene" else "chat" }}');
-      const top = main.getBoundingClientRect().bottom + 26, bottom = foot.getBoundingClientRect().top - 26;
+      const box = document.getElementById('{{ "chat" if kind == "chat" else "panel" }}');
+      const legend = document.getElementById('legend');
+      const top = main.getBoundingClientRect().bottom + 26;
+      let bottom = foot.getBoundingClientRect().top - 26;
+      if (legend) {
+        const lt = box ? bottom - legend.offsetHeight : top;
+        legend.style.top = lt + 'px'; bottom = lt - 22;
+      }
+      if (!box) return;
       box.style.top = top + 'px'; box.style.height = (bottom - top) + 'px'; box.style.display = 'flex';
-      const svg = box.querySelector(':scope > svg'); if (svg) svg.setAttribute('preserveAspectRatio', 'xMidYMin slice');  // 컷이 낮으면 말풍선이 덮는 아래쪽을 자른다
+      {% if kind == "scene" %}const svg = box.querySelector(':scope > svg'); if (svg) svg.setAttribute('preserveAspectRatio', 'xMidYMin slice');  // 컷이 낮으면 말풍선이 덮는 아래쪽을 자른다{% endif %}
       const body = document.getElementById('chat-body');
       if (body) {
         // 메시지가 적으면 글자를 키워 대화창을 채우고(최대 1.35배), 넘치면 줄인다(최소 0.6배)
@@ -250,7 +281,7 @@
     });
   </script>{% endif %}
   {% if kind == "quiz" %}<div class="mascot" data-decor>{% include "mascot.svg.j2" %}</div>{% endif %}
-  {% if art and kind not in ("scene", "chat") %}<div class="art" id="art" data-decor>{{ art|safe }}</div>
+  {% if art and kind not in ("scene", "chat", "explain") %}<div class="art" id="art" data-decor>{{ art|safe }}</div>
   <script>
     // 글이 끝난 곳부터 하단 문구 위까지 남는 공간에 일러스트를 맞춘다
     document.fonts.ready.then(() => {

@@ -55,6 +55,11 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
    - chat: 메신저 대화 캡처 (이야기로 쓰는 편에서만). title(대화 상대 이름, 예 "카메라 오빠") + narration(상황 한 줄, 예 "새벽 2시 13분", 없으면 null)
      + messages 4~7개(from "me"(길치봇)|"them"(상대)|"system"(가운데 안내 줄), text 25자 이내, time "02:13"(선택),
      unread true면 안 읽음 '1' 표시). 읽씹·잠수·차단 같은 장면을 대화로 보여 준다.
+   - explain: 교과서 한 장 (이야기로 쓰는 편에 꼭 한 장). 이번 화 개념이 실제로 어떻게 생겼고 어떻게 일하는지 정확한 그림으로
+     보여 준다. 이야기 인물 없이 사실 그대로. title(25자 이내, 예 "IMU는 [[로봇 몸속의 수평계]]") + body(정의 한 문장, 60자 이내)
+     + where(실제로 볼 수 있는 곳, 30자 이내, 예 "스마트폰 속, 드론 몸통 안", 없으면 null)
+     + parts(그림 속 번호 이름표 2~3개, 일하는 순서나 부분: head 10자 이내, body 25자 이내. 번호는 카드가 붙이니 쓰지 않는다)
+     + draw(설명 그림 연출: 실제 모양·붙어 있는 곳·신호가 오가는 길. 그림 담당이 이것만 보고 그린다).
    이야기로 쓰는 편은 cover 에도 draw(표지 그림 연출)를 쓴다. scene·cover 그림은 장마다 따로 그려지니, 등장인물 생김새를
    cast 에 적어 모든 컷에서 같은 모습이 되게 한다.
    장마다 강조할 말 한 곳만 [[ ]]로 감싼다 (캡션에는 쓰지 않는다).
@@ -85,6 +90,7 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
     {{"type": "points", "title": "제목", "lead": "한 문장 또는 null", "items": [{{"head": "머리말", "body": "설명"}}]}},
     {{"type": "stat", "title": "제목", "value": "큰 숫자", "label": "무엇의 값인지", "body": "설명"}},
     {{"type": "scene", "narration": "내레이션 또는 null", "lines": [{{"who": "카메라", "text": "대사", "tone": "shout"}}], "sfx": "쾅!", "fact": "진짜 과학 한 줄 또는 null", "draw": "그림 연출"}},
+    {{"type": "explain", "title": "개념 한 줄", "body": "정의 한 문장", "where": "실제로 볼 수 있는 곳 또는 null", "parts": [{{"head": "이름", "body": "짧은 설명"}}], "draw": "설명 그림 연출"}},
     {{"type": "chat", "title": "대화 상대", "narration": "상황 또는 null", "messages": [{{"from": "me", "text": "말", "time": "02:13", "unread": true}}, {{"from": "them", "text": "말"}}, {{"from": "system", "text": "안내"}}]}},
     {{"type": "summary", "title": "한 장 요약 제목", "items": ["요약"], "try": "직접 해 보기 또는 null", "next": "다음 편 또는 null", "source": "1차 출처"}}
   ],
@@ -167,19 +173,21 @@ DRAMA = """3. 재미 — 막장 드라마처럼: 한 편은 '길치봇'(자꾸 �
 # 주제별 기본 뼈대. 매번 똑같아지지 않게 한두 장은 바꿔도 된다.
 EXPLAINER_FAIRY = """# 이 게시물의 뼈대 (길치봇 동화를 인스타툰으로 한 화. 10장 안팎. 처음부터 끝까지 그림 이야기다 —
 #  강의 화면(answer·steps·vs·stat·statement·points)으로 빠지지 않는다. 원리는 그림 컷 속 대사로 말하고,
-#  정확한 설명은 그 컷의 fact 한 줄에 쓴다. 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
+#  정확한 설명은 그 컷의 fact 한 줄에 쓴다. 단, 개념이 실제로 어떻게 생겼는지 보여 주는 교과서 한 장(explain)은 꼭 넣는다.
+#  맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
 1. cover — 이야기 제목처럼, 길치봇이 겪은 이상한 장면 하나 + draw (예: "지하주차장에서 길치봇의 지도가 멈췄다?")
 2. scene — 어느 날: 언제·어디서 무엇을 하다가 (내레이션 + 길치봇 대사)
 3. scene — 이상한 일이 벌어진 순간 (효과음 + 놀란 대사)
 4. quiz — 길치봇의 궁금증. 왜 그럴까? 보기 3개
 5. scene + fact — 답을 아는 친구(이번 화 개념을 의인화) 등장, 정답을 대사로. fact 에 정답과 이유 한 줄
-6. scene + fact — 친구가 원리를 직접 보여 주는 장면 (그림에 원리가 보이게). fact 에 원리 한 줄
+6. explain — 교과서 한 장: 진짜 ○○는 이렇게 생겼고 이렇게 일한다 (정확한 설명 그림 + 번호 이름표 2~3개)
 7. chat — 길치봇이 다른 친구에게 오늘 일을 신나서 자랑하는 대화 (원리를 길치봇 말로 한 번 더)
 8. scene + fact — 이야기의 끝: 길치봇이 깨달은 것 + 로봇에겐 왜 중요한지 (숫자가 있으면 fact 에, 출처 있는 것만)
 9. summary — 오늘 배운 것 + 다음 화 예고(새 친구 떡밥) + 직접 해 보기 + 1차 출처"""
 EXPLAINER_DRAMA = """# 이 게시물의 뼈대 (길치봇 막장 드라마를 인스타툰으로 한 화. 10장 안팎. 처음부터 끝까지 웹툰이다 —
 #  강의 화면(answer·steps·vs·stat·statement·points)으로 빠지면 독자가 넘겨 버린다. 쓰지 않는다.
 #  원리도 그림 컷 속 대사(폭로·작업 멘트·집착 고백)로 말하고, 정확한 설명은 그 컷의 fact 한 줄에 쓴다.
+#  단, 이야기만으로는 개념이 실제로 뭔지 가늠이 안 되니 교과서 한 장(explain)은 꼭 넣는다.
 #  고구마·사이다가 장마다 번갈아. 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
 1. cover — 3초 안에 알아듣는 자극적인 한 줄: 누가 누구에게 무슨 짓을 + draw (두 인물이 맞서는 강렬한 표지 그림)
 2. chat — 고구마: 메신저 대화. 읽씹·잠수·경멸 ("길치 주제에?"), 안 읽음 '1'
@@ -188,10 +196,11 @@ EXPLAINER_DRAMA = """# 이 게시물의 뼈대 (길치봇 막장 드라마를 �
 5. quiz — 그런데 진실은? 보기 3개 (정답 하나, 그럴듯한 막장 오답 둘)
 6. scene + fact — 사이다 진실 폭로: 정답을 대사로 터뜨린다 (예: GPS 편이면 "지하만 가면 잠수? 위성 신호가 안 닿는 거였네!").
    그림은 폭로당한 쪽이 충격받은 얼굴. fact 에 정답과 이유 한 줄
-7. scene + fact — 능력 = 원리: 새 인물이 자기 능력을 작업 멘트로 (예: IMU 편이면 "눈 감아도 돼. 네가 기운 건 내가 느껴.").
-   그림에 원리가 보이게 (신호가 오가는 선·화살표·점선 등). fact 에 원리 한 줄
-8. scene + fact — 집착 고백으로 숫자·결과 (예: "하루 종일… 네 걸음만 셌어."). 그림은 원리의 결과가 보이게
-   (쌓인 기록으로 떠오르는 지도·윤곽 등). fact 에 출처 있는 숫자 한 줄. 숫자가 없으면 결과를 대사로
+7. explain — 교과서 한 장 ("잠깐, 진짜 ○○는?"): 실제 생김새·붙어 있는 곳·일하는 순서를 정확한 설명 그림으로.
+   이야기 인물 없이 사실 그대로, 번호 이름표 2~3개. 독자가 '아, 이게 그거구나' 하고 실물을 떠올릴 수 있게
+8. scene + fact — 능력 = 원리를 작업 멘트·집착 고백으로 (예: IMU 편이면 "눈 감아도 돼. 네가 기운 건 내가 느껴.",
+   "하루 종일… 네 걸음만 셌어."). 그림에 원리의 결과가 보이게 (신호가 오가는 선, 쌓인 기록으로 떠오르는 지도·윤곽 등).
+   fact 에 원리나 출처 있는 숫자 한 줄
 9. chat — 사이다 엔딩: 후회하는 쪽 ("돌아와", "미안해") vs 차단하는 길치봇 + 마지막에 다음 화 떡밥 한 줄
 10. summary — 오늘의 진실 3줄 + 다음 화 예고(새 인물 등장 떡밥, 궁금해 미치게) + 직접 해 보기 + 1차 출처"""
 NEWS = """# 이 게시물의 뼈대 (로봇 소식 기본 순서. 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
@@ -315,6 +324,11 @@ def template_slides(content: dict[str, Any], art: list[str | None] | None = None
                                   "fact": re.sub(r"^\s*(정답|진짜\s*과학)\s*[:：·]\s*", "", s.get("fact") or "") or None,
                                   "fact_label": "정답" if prev == "quiz" else "진짜 과학",
                                   "art": a}))
+        elif t == "explain":  # 교과서 한 장: 정확한 설명 그림 + 번호 이름표
+            out.append(("story", {**c, "kind": "explain", "title": s.get("title", ""), "body": s.get("body"),
+                                  "where": s.get("where"),
+                                  "parts": [x for x in s.get("parts") or [] if isinstance(x, dict) and x.get("head")][:3],
+                                  "art": a}))
         elif t == "chat":
             out.append(("story", {**c, "kind": "chat", "title": s.get("title") or "", "narration": s.get("narration"),
                                   "messages": [x for x in s.get("messages") or [] if isinstance(x, dict) and x.get("text")][:8],
@@ -381,21 +395,55 @@ SCENE_PROMPT = """너는 인스타툰(인스타그램 웹툰) 작가다. 아래 
 
 # 출력
 SVG 하나만 (설명·코드블록 없이)."""
+DIAGRAM_PROMPT = """너는 과학 교과서 삽화가다. 아래 개념을 처음 보는 중학생이 '아, 실제로 이렇게 생겼고 이렇게 일하는구나' 하고
+알 수 있는 정확한 설명 그림을 인라인 SVG 한 장으로 그려라. 이야기(드라마·동화) 인물은 넣지 않는다 — 사실 그대로의 그림이다.
+
+# 이 장
+제목: {title}
+설명: {body}
+실제로 볼 수 있는 곳: {where}
+번호 이름표 (카드에 아래 순서로 따로 적힌다. 그림 속 해당 위치에 같은 번호 동그라미를 단다): {parts}
+연출: {draw}
+
+# 규칙
+- 실제 생김새를 단순화하되 정확하게: 실제 모양, 붙어 있는 곳(예: 로봇·차·기기의 어디에), 신호·빛·힘이 오가는 길을 화살표로.
+  방향·순서·비율이 사실과 어긋나지 않게. 모르는 세부는 지어내지 말고 단순한 도형으로 둔다.
+- 번호 동그라미(지름 60 이상, 강조색 바탕에 진한 숫자)를 이름표 순서대로 1, 2, 3… 그림 속 해당 부분 바로 옆에.
+- 글자는 번호와 아주 짧은 이름(6자 이내, 예 "센서", "벽", "로봇")만. font-size 30 이상, font-weight 800,
+  text-anchor="middle", fill 을 꼭 밝은 색으로 지정(번호 동그라미 안 숫자만 진한 색). 문장은 쓰지 않는다 (설명은 카드에 따로 있다).
+  글자끼리, 글자와 선이 겹치지 않게.
+- 깔끔한 플랫 인포그래픽: 굵고 둥근 선, 넉넉한 여백, 요소 6~14개. 배경 사각형 없이 투명(어두운 카드 위에 얹힌다).
+  화살촉은 polygon 으로 그린다.
+- 색: {palette}. 어두운 바탕에서 잘 보이게 밝은 선·강조색 위주.
+- 실존 로고·제품 모양을 따라 그리지 않는다. 일반적인 모양으로.
+- <svg viewBox="0 0 {w} {h}"> 하나. 18,000자 이내. 쓸 수 있는 태그: svg g path rect circle ellipse line polyline polygon
+  defs linearGradient radialGradient stop text tspan.
+
+# 출력
+SVG 하나만 (설명·코드블록 없이)."""
+DIAGRAM_SIZE = (960, 640)
 MOODS = {"drama": "막장 웹드라마처럼 과장되고 자극적으로", "fairy": "따뜻한 그림 동화처럼, 그래도 표정은 크게"}
 SCENE_SIZE = {"cover": (920, 640), "scene": (960, 960)}
 
 _SVG_TAGS = {"svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs",
              "lineargradient", "radialgradient", "stop"}
+_TEXT_TAGS = {"text", "tspan"}
+_TEXT_ATTRS = {"font-size", "font-weight", "text-anchor", "dominant-baseline", "letter-spacing", "dx", "dy"}
 _SVG_ATTRS = {"viewbox", "xmlns", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height",
               "points", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray",
               "opacity", "fill-opacity", "stroke-opacity", "transform", "id", "offset", "stop-color", "stop-opacity",
               "gradientunits", "gradienttransform", "fill-rule", "preserveaspectratio"}
 
 
-def clean_svg(svg: str, max_len: int = 12000) -> str | None:
-    """모델이 쓴 SVG를 허용 목록으로 다시 만든다 (스크립트·외부 참조·이벤트 속성 제거). 못 읽으면 None."""
+def clean_svg(svg: str, max_len: int = 12000, allow_text: bool = False) -> str | None:
+    """모델이 쓴 SVG를 허용 목록으로 다시 만든다 (스크립트·외부 참조·이벤트 속성 제거). 못 읽으면 None.
+    allow_text: 교과서 한 장의 설명 그림만 번호·짧은 이름(<text>)을 쓴다."""
     import re
     import xml.etree.ElementTree as ET
+    from html import escape
+
+    tags = _SVG_TAGS | _TEXT_TAGS if allow_text else _SVG_TAGS
+    attrs_ok = _SVG_ATTRS | _TEXT_ATTRS if allow_text else _SVG_ATTRS
 
     try:
         root = ET.fromstring(svg.strip())
@@ -410,12 +458,12 @@ def clean_svg(svg: str, max_len: int = 12000) -> str | None:
 
     def build(el: ET.Element) -> str:
         tag = local(el.tag)
-        if tag not in _SVG_TAGS:
+        if tag not in tags:
             return ""
         attrs = []
         for k, v in el.attrib.items():
             k = local(k)
-            if k not in _SVG_ATTRS or "url(" in v and not re.fullmatch(r"url\(#[\w-]+\)", v.strip()):
+            if k not in attrs_ok or "url(" in v and not re.fullmatch(r"url\(#[\w-]+\)", v.strip()):
                 continue
             attrs.append(f'{k}="{v.replace(chr(34), "")}"')
         if tag == "svg":
@@ -424,7 +472,10 @@ def clean_svg(svg: str, max_len: int = 12000) -> str | None:
         name = name.replace("viewbox", "viewBox")
         attrs = [a.replace("viewbox=", "viewBox=").replace("gradientunits=", "gradientUnits=")
                  .replace("gradienttransform=", "gradientTransform=") for a in attrs]
-        inner = "".join(build(c) for c in el)
+        if tag in _TEXT_TAGS:  # 글자 내용은 그대로(이스케이프), 안쪽 tspan 뒤 글자도
+            inner = escape(el.text or "") + "".join(build(c) + escape(c.tail or "") for c in el)
+        else:
+            inner = "".join(build(c) for c in el)
         return f"<{name} {' '.join(attrs)}>{inner}</{name}>"
 
     out = build(root)
@@ -458,7 +509,24 @@ def illustrate(content: dict[str, Any], cfg: dict[str, Any], theme: dict[str, st
             log.warning("%d장 그림 실패, 그림 없이 진행: %s", i + 1, e)
         if not art[i]:
             log.warning("%d장 그림을 못 읽음 — 그림 없이", i + 1)
-    small = [i for i, s in enumerate(slides) if i not in big and s.get("type") not in ("quiz", "summary", "chat", "scene")]
+    for i, s in enumerate(slides):
+        if s.get("type") != "explain":
+            continue
+        w, h = DIAGRAM_SIZE
+        parts = " / ".join(f"{n}. {x.get('head')}: {x.get('body') or ''}" for n, x in enumerate(s.get("parts") or [], 1)
+                           if isinstance(x, dict))
+        try:
+            out = call_claude(DIAGRAM_PROMPT.format(title=s.get("title", ""), body=s.get("body") or "", where=s.get("where") or "없음",
+                                                    parts=parts or "없음", draw=s.get("draw") or s.get("title", ""),
+                                                    palette=palette, w=w, h=h), run)
+            m = re.search(r"<svg[\s\S]*</svg>", out)
+            art[i] = clean_svg(m.group(0), max_len=24000, allow_text=True) if m else None
+        except Exception as e:  # noqa: BLE001
+            log.warning("%d장 설명 그림 실패, 그림 없이 진행: %s", i + 1, e)
+        if not art[i]:
+            log.warning("%d장 설명 그림을 못 읽음 — 그림 없이", i + 1)
+    small = [i for i, s in enumerate(slides)
+             if i not in big and s.get("type") not in ("quiz", "summary", "chat", "scene", "explain")]
     if small:
         brief = json.dumps([{k: slides[i].get(k) for k in ("type", "title", "subtitle", "eyebrow", "lead", "body", "items", "value",
                                                             "label", "choices", "left", "right", "steps", "draw")}

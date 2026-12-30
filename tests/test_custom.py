@@ -144,7 +144,11 @@ def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
     # 이야기 편은 끝까지 웹툰: 원리도 컷 속 대사 + fact 한 줄로, 강의 화면은 뼈대에 없다
     body = [ln for ln in custom.EXPLAINER_DRAMA.splitlines() if ln[:2].rstrip(".").isdigit()]
     assert not any(t in ln.split("—")[0] for ln in body for t in ("answer", "steps", "vs", "stat", "statement", "points"))
-    assert sum("scene + fact" in ln for ln in body) >= 3 and "fact(진짜 과학 한 줄" in seen[0]
+    assert sum("scene + fact" in ln for ln in body) >= 2 and "fact(진짜 과학 한 줄" in seen[0]
+    # 이야기만으로는 개념이 뭔지 가늠이 안 된다 → 교과서 한 장은 꼭 (두 말투 모두)
+    for sk in (custom.EXPLAINER_DRAMA, custom.EXPLAINER_FAIRY):
+        assert sum(ln.split("—")[0].strip().endswith("explain") for ln in sk.splitlines() if ln[:2].rstrip(".").isdigit()) == 1
+    assert "explain: 교과서 한 장" in seen[0]
 
 
 def test_story_style_follows_config_and_news_stays_factual():
@@ -188,6 +192,35 @@ def test_style_allows_three_webtoon_panels_in_a_row_and_ignores_drawing_notes():
     # 이야기 편: 퀴즈 다음에 정답을 터뜨리는 컷(fact 있음)이 와도 된다. fact 없는 컷은 안 됨
     assert not style_problems(script(["cover", "quiz", "scene"], fact="정답 한 줄"))
     assert any("quiz 다음이" in p for p in style_problems(script(["cover", "quiz", "scene"])))
+
+
+def test_explain_card_has_a_labeled_diagram_and_numbered_parts(monkeypatch):
+    from uploader import custom
+
+    content = {"slides": [{"type": "explain", "title": "라이다는 [[빛 줄자]]", "body": "정의", "where": "로봇청소기 위",
+                           "draw": "회전 센서와 벽", "parts": [{"head": "쏜다", "body": "레이저"}, {"head": "잰다"}, {"body": "이름 없음"},
+                                                           {"head": "넷"}, {"head": "다섯"}]}]}
+    (_, card), = custom.template_slides(content, ["<svg/>"])
+    assert card["kind"] == "explain" and card["where"] == "로봇청소기 위" and card["art"] == "<svg/>"
+    assert [x["head"] for x in card["parts"]] == ["쏜다", "잰다", "넷"]  # 이름 없는 건 빼고 세 칸까지
+
+    # 설명 그림만 글자(번호·짧은 이름)를 남기고, 글자는 이스케이프한다. 다른 그림은 글자를 지운다
+    svg = '<svg viewBox="0 0 10 10"><text x="1" font-size="30" onclick="x()">벽 &amp; <tspan fill="#fff">반사</tspan> &lt;b&gt;</text></svg>'
+    kept = custom.clean_svg(svg, allow_text=True)
+    assert "벽 &amp; " in kept and ">반사</tspan>" in kept and "&lt;b&gt;" in kept and "onclick" not in kept and 'font-size="30"' in kept
+    assert "<text" not in custom.clean_svg(svg)
+
+    prompts = []
+
+    def fake(prompt, cfg):
+        prompts.append(prompt)
+        return '<svg viewBox="0 0 960 640"><text x="5" fill="#fff">센서</text></svg>'
+
+    monkeypatch.setattr(custom, "call_claude", fake)
+    art = custom.illustrate({"slides": [{"type": "cover", "title": "표"}, content["slides"][0]]}, {"command": ["claude"]}, None)
+    assert art[1] and "센서" in art[1]                                    # 설명 그림은 글자를 살린다
+    assert "과학 교과서 삽화가" in prompts[0] and "1. 쏜다: 레이저" in prompts[0] and "로봇청소기 위" in prompts[0]
+    assert all("과학 교과서" not in p for p in prompts[1:])                 # 표지 등 나머지는 원래 그림 지시
 
 
 def test_story_illustrations_are_drawn_one_panel_at_a_time_without_time_limit(monkeypatch):
