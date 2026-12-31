@@ -75,7 +75,7 @@ caption:
   model: null           # 예: sonnet / haiku. null이면 Claude Code 기본 모델
   timeout_seconds: 300
   shots: false          # 다른 회사 페이지 화면을 카드에 넣지 않는다 (남의 사진·영상이 찍힐 수 있음)
-  story: 드라마         # 설명 편(로봇 기초·SLAM 쉽게) 말투: 드라마(막장 웹드라마식) | 동화
+  story: 드라마         # 이야기 편(로봇 기초) 말투: 드라마(막장 웹드라마식) | 동화. 금요일 SLAM 편은 이와 상관없이 학술로
 
 # 콘텐츠 소스 (generate --source 용). 이 계정은 노션 시리즈 기획과 topic 명령만 쓰므로 비워 둔다.
 sources: {}

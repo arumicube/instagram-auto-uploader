@@ -134,7 +134,7 @@ def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
 
     for key in themes.ACTIVE:
         story, skeleton = custom.story_for(key, {})
-        assert story.startswith("3. 재미") and skeleton.startswith("# 이 게시물의 뼈대")
+        assert story.startswith(("3. 재미", "3. 문체")) and skeleton.startswith("# 이 게시물의 뼈대")
     seen = []
     monkeypatch.setattr(custom, "call_claude", lambda p, cfg: seen.append(p) or json.dumps(_script()))
     story, skeleton = custom.story_for("basics", {})
@@ -154,12 +154,49 @@ def test_each_topic_has_a_skeleton_in_the_prompt(monkeypatch):
 def test_story_style_follows_config_and_news_stays_factual():
     from uploader import custom
 
-    assert custom.story_for("slam", {"story": "동화"}) == (custom.FAIRY, custom.EXPLAINER_FAIRY)
+    assert custom.story_for("slam", {"story": "동화"}) == (custom.ACADEMIC, custom.SLAM_ACADEMIC)  # 금요일 SLAM 편은 말투 설정과 상관없이 학술로
+    assert custom.story_for("basics", {"story": "동화"}) == (custom.FAIRY, custom.EXPLAINER_FAIRY)
     assert custom.story_for("basics", {"story": "드라마"}) == (custom.DRAMA, custom.EXPLAINER_DRAMA)
     assert custom.story_for("basics", {"story": "없는말투"})[0] is custom.DRAMA  # 모르는 값은 기본(드라마)
     assert custom.story_for("news", {"story": "드라마"}) == (custom.PLAIN, custom.NEWS)  # 실존 회사가 나오는 소식은 이야기로 꾸미지 않는다
     for text in (custom.FAIRY, custom.DRAMA):
         assert "과학 사실·숫자·출처는 실제 그대로" in text and "실존 인물·회사·제품" in text
+
+
+def test_slam_is_written_academically_with_an_equation_card(monkeypatch):
+    from uploader import custom
+    from uploader.cards.render import math
+
+    # 뼈대: 이야기 카드 없이 문제 정의 → 구조 그림 → 핵심 식 → 알고리즘 → 비교 → 결과 → 한계 → 요약
+    body = [ln.split("—")[0].strip() for ln in custom.SLAM_ACADEMIC.splitlines() if ln[:2].rstrip(".").isdigit()]
+    assert not any(t in ln for ln in body for t in ("scene", "chat", "quiz"))
+    assert sum(ln.endswith("equation") for ln in body) == 1 and sum(ln.endswith("explain") for ln in body) == 1
+    assert "학술" in custom.ACADEMIC and "원 논문" in custom.ACADEMIC and "이야기·의인화" in custom.ACADEMIC
+    assert "slam" not in custom.STORY_TOPICS
+
+    content = {"style": "학술", "slides": [
+        {"type": "equation", "title": "베이즈 필터", "formula": "bel(x_{t}) = η p(z_{t} | x_{t}) bel‾(x_{t})", "body": "측정으로 갱신",
+         "terms": [{"sym": "η", "body": "정규화 상수"}, {"body": "기호 없음"}], "ref": "Probabilistic Robotics 2장"},
+        {"type": "summary", "title": "요약", "items": ["a"], "try": "더 읽을거리: Probabilistic Robotics 2.4절"}]}
+    (_, eq), (_, sm) = custom.template_slides(content)
+    assert eq["kind"] == "equation" and eq["formula"] == ["bel(x_{t}) = η p(z_{t} | x_{t}) bel‾(x_{t})"]
+    assert [t["sym"] for t in eq["terms"]] == ["η"] and eq["ref"] == "Probabilistic Robotics 2장"
+    assert sm["try_label"] == "더 읽을거리" and sm["try_it"] == "Probabilistic Robotics 2.4절"  # 머리말이 두 번 찍히지 않게
+    assert custom.template_slides({"slides": [content["slides"][1]]})[0][1]["try_label"] is None  # 다른 편은 '직접 해 보기'
+
+    # 식 표기: 첨자는 sub/sup, 변수는 기울임, 낱말(argmin·bel)은 바로 선 글자, 나머지는 이스케이프
+    html = str(math("x^{*} = argmin_{x} Σ e_{ij}^{T} Ω e_{ij} <b>"))
+    assert str(math(r"\bar{bel}(x_{t-1}) \hat{x}")) == ('<span class="ov"><span class="mu">bel</span></span>(<i>x</i><sub><i>t</i>−1</sub>) '
+                                                     '<i>x\u0302</i>')
+    assert "<sup>*</sup>" in html and '<span class="mu">argmin</span><sub><i>x</i></sub>' in html
+    assert '<span class="mu">Σ</span>' in html and '<span class="ss"><sup><i>T</i></sup><sub><i>i</i><i>j</i></sub></span>' in html and "&lt;" in html and "<b>" not in html
+
+    # 작은 그림도 마스코트·장면 대신 도식으로
+    prompts = []
+    monkeypatch.setattr(custom, "call_claude", lambda prompt, cfg: prompts.append(prompt) or '{"art": []}')
+    custom.illustrate({"style": "학술", "slides": [{"type": "statement", "title": "문제 정의"}]}, {"command": ["claude"]}, None)
+    custom.illustrate({"slides": [{"type": "statement", "title": "문제 정의"}]}, {"command": ["claude"]}, None)
+    assert "학술 편" in prompts[0] and "학술 편" not in prompts[1]
 
 
 def test_scene_and_chat_slides():

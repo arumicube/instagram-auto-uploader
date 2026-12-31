@@ -76,9 +76,48 @@ def hl(text: Any) -> Markup:
     return Markup(re.sub(r"\[\[(.+?)\]\]", r'<span class="hl">\1</span>', s))
 
 
+_UPRIGHT = {"arg", "min", "max", "argmin", "argmax", "log", "exp", "det", "tr", "sin", "cos", "tan", "bel", "diag", "SE", "SO", "Log", "Exp"}
+_LETTER = r"[A-Za-zα-ωΑ-Ω][\u0300-\u036f]*"  # 글자 하나 (뒤에 붙은 모자·물결 같은 결합 기호까지)
+
+
+def _math_tokens(s: str) -> str:
+    """이스케이프된 식 조각: 한 글자 라틴·그리스 문자는 기울임(변수), 여러 글자 낱말(argmin·log 등)은 바로 선 글자."""
+    def word(m: re.Match) -> str:
+        w = m.group(0)
+        if w in _UPRIGHT or "Α" <= w[0] <= "Ω":  # 낱말·대문자 그리스(Σ·Ω 등)는 바로 선 글자
+            return f'<span class="mu">{w}</span>'
+        return "".join(f"<i>{c}</i>" for c in re.findall(_LETTER, w))  # 'xy' 처럼 붙여 쓴 변수는 글자마다 기울임
+    out, i = [], 0
+    for m in re.finditer(r"&[a-z#0-9]+;|<[^>]*>", s):  # 엔티티·태그는 건드리지 않는다
+        out.append(re.sub(f"(?:{_LETTER})+", word, s[i:m.start()]))
+        out.append(m.group(0))
+        i = m.end()
+    out.append(re.sub(f"(?:{_LETTER})+", word, s[i:]))
+    return "".join(out)
+
+
+def math(text: Any) -> Markup:
+    """학술 편 '핵심 식'의 작은 표기: x_{t} → 아래첨자, x^{T} → 위첨자 (중괄호 없으면 한 글자만),
+    \\bar{bel}·\\overline{x} → 윗줄, \\hat{x}·\\tilde{x} → 모자·물결. LaTeX 엔진 없이 HTML 로 찍는다.
+    변수는 기울임, argmin·log 같은 낱말은 바로 선 글자, 빼기는 수학 기호(−). 아래·위첨자가 붙으면 위아래로 쌓는다."""
+    s = str(escape("" if text is None else text)).replace("-", "\u2212")
+    s = re.sub(r"\\(?:hat|widehat)\{([^{}])\}", "\\1\u0302", s)
+    s = re.sub(r"\\(?:tilde|widetilde)\{([^{}])\}", "\\1\u0303", s)
+    s = re.sub(r"\\(?:bar|overline)\{([^{}]*)\}", r'<span class="ov">\1</span>', s)
+    for _ in range(3):  # 첨자 속 첨자까지
+        s = re.sub(r"_\{([^{}]*)\}", r"<sub>\1</sub>", s)
+        s = re.sub(r"\^\{([^{}]*)\}", r"<sup>\1</sup>", s)
+    s = re.sub(r"_([A-Za-z0-9α-ω])", r"<sub>\1</sub>", s)
+    s = re.sub(r"\^([A-Za-z0-9α-ω*\u2212])", r"<sup>\1</sup>", s)
+    s = _math_tokens(s)
+    # x_{i}^{T} 처럼 아래·위첨자가 이어지면 같은 자리에 위아래로
+    return Markup(re.sub(r"<sub>((?:(?!</?sub>).)*)</sub><sup>((?:(?!</?sup>).)*)</sup>",
+                         r'<span class="ss"><sup>\2</sup><sub>\1</sub></span>', s))
+
+
 def env() -> Environment:
     e = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"]))
-    e.filters.update(pct=pct, tone=tone, num=num, price=price, eok=eok, hl=hl)
+    e.filters.update(pct=pct, tone=tone, num=num, price=price, eok=eok, hl=hl, math=math)
     e.globals.update(fonts=FONTS.as_uri(), sparkline=sparkline)
     return e
 

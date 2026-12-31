@@ -2,7 +2,8 @@
 {# 웹 조사 카드뉴스. 장마다 형식을 바꿔 한 장에 한 메시지만 보이게 한다.
    kind = cover | statement | quiz | answer | vs | steps | points | stat | summary
         | scene (웹툰 한 컷: 내레이션 + '진짜 과학' 한 줄 + 큰 그림 + 말풍선·효과음) | chat (메신저 대화 캡처처럼)
-        | explain (교과서 한 장: 정의 + 실제 모습 설명 그림 + 번호 이름표).
+        | explain (교과서 한 장: 정의 + 실제 모습 설명 그림 + 번호 이름표)
+        | equation (학술 편 핵심 식: 식 1~2줄(|math 표기) + 기호 풀이 + 식의 출처).
    [[말]] 은 강조색(hl 필터). 글이 끝난 아래 공간에 Claude가 그린 일러스트(art, 인라인 SVG) — 자리가 모자라면
    points·stat 은 오른쪽 위 작은 그림, 나머지는 그림을 뺀다. quiz 에는 고정 마스코트(길치봇, mascot.svg.j2). #}
 {% block style %}
@@ -118,6 +119,25 @@
   .part-head b { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--surface);
     font-size: 25px; display: flex; align-items: center; justify-content: center; }
   .part-body { margin-top: 8px; font-size: 27px; font-weight: 600; color: var(--muted); line-height: 1.4; word-break: keep-all; }
+  /* 핵심 식 (학술 편) — 변수는 기울임, argmin 같은 낱말은 바로 선 글자(render.math) */
+  .formula { margin-top: 34px; background: var(--surface); border-radius: 26px; padding: 30px 34px; border-left: 12px solid var(--accent);
+    display: flex; flex-direction: column; gap: 14px; }
+  .formula > div { font-family: "FreeSerif", "DejaVu Serif", "Liberation Serif", serif; font-size: 60px; line-height: 1.4;
+    white-space: nowrap; text-align: center; color: var(--ink); }
+  .formula i { font-style: italic; }
+  .formula .mu { font-style: normal; }
+  .formula sub, .formula sup, .term sub, .term sup { font-size: .6em; }
+  .ov { text-decoration: overline; text-decoration-thickness: .06em; }
+  .ss { display: inline-flex; flex-direction: column; vertical-align: .62em; line-height: 1.05; font-size: .6em; }
+  .ss sub, .ss sup { font-size: 1em; vertical-align: 0; line-height: 1.05; }
+  .terms { margin-top: 26px; display: flex; flex-direction: column; }
+  .term { display: flex; align-items: baseline; gap: 26px; padding: 16px 6px; border-bottom: 2px solid var(--rule); }
+  .term:last-child { border-bottom: 0; }
+  .term .sym { flex: none; min-width: 150px; font-family: "FreeSerif", "DejaVu Serif", serif; font-size: 44px; color: var(--accent);
+    text-align: center; white-space: nowrap; }
+  .term .sym i { font-style: italic; } .term .sym .mu { font-style: normal; }
+  .term .t-body { font-size: 32px; font-weight: 600; line-height: 1.45; word-break: keep-all; }
+  .eq-ref { margin-top: 18px; font-size: 26px; font-weight: 500; color: var(--muted); word-break: keep-all; }
   /* 메신저 대화 */
   .chat { position: absolute; left: 70px; right: 70px; border-radius: 34px; overflow: hidden; display: none; flex-direction: column;
     background: color-mix(in srgb, var(--surface) 82%, var(--paper)); box-shadow: 0 0 0 3px var(--rule); }
@@ -207,7 +227,7 @@
     <h1 style="margin-top: 22px">{{ title|hl }}</h1>
     <div class="checks">{% for x in items %}<div class="check"><svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" style="fill: var(--accent)"/><path d="M14 23.5l6.5 6.5 12-13" fill="none" style="stroke: var(--surface)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>{{ x|hl }}</span></div>{% endfor %}</div>
     {% if next %}<div class="next"><b>다음 편</b>{{ next|hl }}</div>{% endif %}
-    {% if try_it %}<div class="try"><b>직접 해 보기</b> · {{ try_it|hl }}</div>{% endif %}
+    {% if try_it %}<div class="try"><b>{{ try_label or "직접 해 보기" }}</b> · {{ try_it|hl }}</div>{% endif %}
     {% if source %}<div class="source">출처 · {{ source }}</div>{% endif %}
   {% elif kind == "stat" %}
     <h1>{{ title|hl }}</h1>
@@ -224,6 +244,13 @@
     <h1 style="margin-top: 22px">{{ title|hl }}</h1>
     {% if body %}<div class="lead">{{ body|hl }}</div>{% endif %}
     {% if where %}<div class="where"><b>실제로는</b>{{ where|hl }}</div>{% endif %}
+  {% elif kind == "equation" %}
+    <div class="kicker">핵심 식</div>
+    <h1 style="margin-top: 22px">{{ title|hl }}</h1>
+    <div class="formula" id="formula">{% for f in formula %}<div>{{ f|math }}</div>{% endfor %}</div>
+    {% if body %}<div class="lead">{{ body|hl }}</div>{% endif %}
+    {% if terms %}<div class="terms">{% for t in terms %}<div class="term"><span class="sym">{{ t.sym|math }}</span><span class="t-body">{{ t.body|hl }}</span></div>{% endfor %}</div>{% endif %}
+    {% if ref %}<div class="eq-ref">식 출처 · {{ ref }}</div>{% endif %}
   {% else %}
     <h1>{{ title|hl }}</h1>
     {% if lead %}<div class="lead">{{ lead|hl }}</div>{% endif %}
@@ -279,6 +306,21 @@
         body.style.justifyContent = '';
       }
     });
+  </script>{% endif %}
+  {% if kind == "equation" %}<script>
+    // 긴 식은 한 줄에 들어갈 때까지 글자를 줄인다 (줄바꿈하면 식이 읽히지 않는다).
+    // 기호 풀이의 기호 칸은 가장 긴 기호에 맞춰 같은 너비로 (카드 너비의 45%까지)
+    const fitFormula = () => {
+      const syms = [...document.querySelectorAll('.term .sym')];
+      syms.forEach(d => { d.style.width = 'auto'; });
+      const w = Math.min(Math.max(150, ...syms.map(d => d.scrollWidth)), 0.45 * document.querySelector('.terms')?.clientWidth || 0);
+      syms.forEach(d => { d.style.width = w + 'px'; });
+      for (const d of document.querySelectorAll('#formula > div, .term .sym')) {
+        let px = parseFloat(getComputedStyle(d).fontSize);
+        while (d.scrollWidth > d.clientWidth + 1 && px > 24) { px -= 2; d.style.fontSize = px + 'px'; }
+      }
+    };
+    fitFormula(); document.fonts.ready.then(() => { fitFormula(); window.fit && window.fit(); });
   </script>{% endif %}
   {% if kind == "quiz" %}<div class="mascot" data-decor>{% include "mascot.svg.j2" %}</div>{% endif %}
   {% if art and kind not in ("scene", "chat", "explain") %}<div class="art" id="art" data-decor>{{ art|safe }}</div>

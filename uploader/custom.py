@@ -46,7 +46,7 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
    - points: 항목 2~3개 정리가 꼭 필요할 때만 (head + 40자 이내 body).
    - summary: 마지막 장. items 3개(각 30자 이내) + try(독자가 휴대폰 등으로 직접 해 볼 수 있는 것, 없으면 null)
      + next(다음 편 예고 내용만. 카드에 '다음 편' 머리말이 붙으니 '다음 편'·'예고'로 시작하지 않는다. 없으면 null)
-     + source(1차 출처).
+     + source(1차 출처). try 칸에도 '직접 해 보기'·'더 읽을거리' 머리말이 붙으니 쓰지 않는다.
    - scene: 웹툰 한 컷 (이야기로 쓰는 편에서만). narration(내레이션, 30자 이내, 없으면 null) + lines(말풍선 1~2개:
      who 누가(6자 이내), text 25자 이내, tone "normal"|"shout") + sfx(효과음 6자 이내, 예 "쾅!", "두둥", "…", 없으면 null)
      + fact(진짜 과학 한 줄, 45자 이내: 이 컷 대사 속 원리·정답·숫자를 정확한 말로. 원리를 말하는 컷에만, 아니면 null.
@@ -60,6 +60,11 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
      + where(실제로 볼 수 있는 곳, 30자 이내, 예 "스마트폰 속, 드론 몸통 안", 없으면 null)
      + parts(그림 속 번호 이름표 2~3개, 일하는 순서나 부분: head 10자 이내, body 25자 이내. 번호는 카드가 붙이니 쓰지 않는다)
      + draw(설명 그림 연출: 실제 모양·붙어 있는 곳·신호가 오가는 길. 그림 담당이 이것만 보고 그린다).
+   - equation: 핵심 식 (학술로 쓰는 편에서만). title(25자 이내) + formula(식 1~2줄 목록, 줄마다 40자 이내. 교과서·원 논문
+     표기 그대로. 아래첨자는 x_{{t}}, 위첨자는 x^{{T}}, 윗줄·모자·물결은 \\bar{{bel}}·\\hat{{x}}·\\tilde{{x}}, 그 밖의 기호는 유니코드 그대로: Σ ∫ ∝ η Ω ‖ ⊕ ≈ ∈ ← 등.
+     이 셋 말고 LaTeX 명령(\\frac 등)은 쓰지 않는다)
+     + body(이 식이 말하는 것 한 문장, 50자 이내) + terms(기호 풀이 2~4개: sym 기호(같은 표기), body 25자 이내)
+     + ref(식의 출처: 책 이름과 장, 또는 저자·연도).
    이야기로 쓰는 편은 cover 에도 draw(표지 그림 연출)를 쓴다. scene·cover 그림은 장마다 따로 그려지니, 등장인물 생김새를
    cast 에 적어 모든 컷에서 같은 모습이 되게 한다.
    장마다 강조할 말 한 곳만 [[ ]]로 감싼다 (캡션에는 쓰지 않는다).
@@ -91,6 +96,7 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
     {{"type": "stat", "title": "제목", "value": "큰 숫자", "label": "무엇의 값인지", "body": "설명"}},
     {{"type": "scene", "narration": "내레이션 또는 null", "lines": [{{"who": "카메라", "text": "대사", "tone": "shout"}}], "sfx": "쾅!", "fact": "진짜 과학 한 줄 또는 null", "draw": "그림 연출"}},
     {{"type": "explain", "title": "개념 한 줄", "body": "정의 한 문장", "where": "실제로 볼 수 있는 곳 또는 null", "parts": [{{"head": "이름", "body": "짧은 설명"}}], "draw": "설명 그림 연출"}},
+    {{"type": "equation", "title": "식 제목", "formula": ["p(x_{{t}} | z_{{1:t}}) ∝ p(z_{{t}} | x_{{t}}) p(x_{{t}} | z_{{1:t-1}})"], "body": "식이 말하는 것", "terms": [{{"sym": "z_{{t}}", "body": "기호 뜻"}}], "ref": "식 출처"}},
     {{"type": "chat", "title": "대화 상대", "narration": "상황 또는 null", "messages": [{{"from": "me", "text": "말", "time": "02:13", "unread": true}}, {{"from": "them", "text": "말"}}, {{"from": "system", "text": "안내"}}]}},
     {{"type": "summary", "title": "한 장 요약 제목", "items": ["요약"], "try": "직접 해 보기 또는 null", "next": "다음 편 또는 null", "source": "1차 출처"}}
   ],
@@ -170,6 +176,29 @@ DRAMA = """3. 재미 — 막장 드라마처럼: 한 편은 '길치봇'(자꾸 �
    - 교과서 문장·용어 나열 금지. 새 전문 용어는 한 편에 3개까지, 처음 나올 때 쉬운 말로 풀어 준다.
 """ + EXAMPLES
 
+# 금요일 SLAM 편 (2026-12-31 사용자 요청: "소설 말고 진짜로 학술적으로"). 이야기·인물 없이 강의 노트처럼.
+ACADEMIC = """3. 문체 — 학술적으로 (이 편에서는 이 3번이 계정 공통 규칙의 '독자'·'눈높이' 줄보다 우선한다):
+   이야기·의인화·막장·대화 캡처·길치봇 연기 없이, 대학원 강의 노트 한 장씩처럼 정확하게 쓴다.
+   - 독자: SLAM을 공부하려는 이공계 학부 고학년~대학원 입문. 일상 비유는 많아야 한 장, 곧바로 정확한 정의로 들어간다.
+   - 용어는 정식 이름 그대로 쓰고 처음 나올 때 영어를 붙인다 (예: 사후 확률(posterior), 포즈 그래프(pose graph)).
+     용어 개수 제한은 없지만 한 장에 메시지 하나, 3초 안에 핵심이 보이게.
+   - 핵심 식은 equation 장 1~2장에: 교과서·원 논문의 표기 그대로 옮기고 기호마다 뜻을 적는다. 식을 지어내거나 바꾸지 않는다.
+   - 무엇을 입력받아 무엇을 추정하는지, 깔린 가정(마르코프 가정, 가우시안 잡음, 정적 환경 등), 계산량, 한계까지 짚는다.
+   - 사실·숫자는 교과서·원 논문에 있는 것만. 논문 수치는 "저자 보고". 출처는 저자·연도·학회/저널(또는 책과 장)로 적는다.
+   - 말투는 설명문 '~다'. 감탄·과장·이모지·낚시 금지. 캡션도 같은 말투(이야기 두세 문장 대신 이 편이 답하는 질문 한 줄).
+"""
+SLAM_ACADEMIC = """# 이 게시물의 뼈대 (SLAM 개념 학술 편. 8~10장, 강의 노트 한 장씩. scene·chat·quiz 는 쓰지 않는다.
+#  주제에 맞지 않는 장 한두 개는 빼거나 바꿔도 된다)
+1. cover — 개념의 정식 이름(영어 병기) + 이 편이 답하는 질문 한 줄 (예: "루프 클로저: 쌓인 오차는 어떻게 한 번에 줄어드나")
+2. statement — 문제 정의 (eyebrow "문제 정의"): 입력(센서 측정·제어 입력)과 추정 대상(포즈·지도), 깔린 가정
+3. explain — 구조 그림: 이 방법이 다루는 대상(점군·포즈 그래프·격자 지도·확률 분포 등)을 정확한 도식으로 + 번호 이름표 2~3개
+4. equation — 핵심 식 (교과서·원 논문 표기 그대로) + 기호 풀이
+5. steps — 알고리즘 순서 3~4단계 (원 논문·교과서의 절차대로)
+6. vs — 대표적인 다른 접근과 비교 (예: 필터 vs 최적화, 점-점 vs 점-면 ICP): 가정·계산량·강점·약점
+7. stat 또는 statement — 원 논문의 실험 결과(저자 보고, 데이터셋 이름과 함께) 또는 계산 복잡도
+8. statement — 한계와 열린 문제 (eyebrow "한계")
+9. summary — 핵심 3줄 + next(다음 편 개념과 이번 편과의 연결) + try(더 읽을거리: 교과서 장·원 논문 절) + 1차 출처"""
+
 # 주제별 기본 뼈대. 매번 똑같아지지 않게 한두 장은 바꿔도 된다.
 EXPLAINER_FAIRY = """# 이 게시물의 뼈대 (길치봇 동화를 인스타툰으로 한 화. 10장 안팎. 처음부터 끝까지 그림 이야기다 —
 #  강의 화면(answer·steps·vs·stat·statement·points)으로 빠지지 않는다. 원리는 그림 컷 속 대사로 말하고,
@@ -219,16 +248,19 @@ PAPER = """# 이 게시물의 뼈대 (논문 해설 기본 순서)
 5. stat 또는 vs — 결과 (논문에 있는 숫자만, "저자 보고"로 표기)
 6. statement — 한계 (eyebrow "아직 남은 문제")
 7. summary — 한 장 요약 + 출처(arXiv 번호)"""
-SKELETONS = {"news": NEWS, "paper": PAPER}
+SKELETONS = {"news": NEWS, "paper": PAPER, "slam": SLAM_ACADEMIC}
 STYLES = {"동화": (FAIRY, EXPLAINER_FAIRY), "드라마": (DRAMA, EXPLAINER_DRAMA)}
 DEFAULT_STYLE = "드라마"
-STORY_TOPICS = ("basics", "slam")  # 이야기로 쓰는 설명 편. 소식·논문은 실존 회사·저자가 나오니 사실 위주로
+STORY_TOPICS = ("basics",)  # 이야기로 쓰는 설명 편. 소식·논문은 실존 회사·저자가 나오니 사실 위주로
+ACADEMIC_TOPICS = ("slam",)  # 학술로 쓰는 편 (2026-12-31부터. 그 전엔 slam 도 이야기 편이었다)
 
 
 def story_for(topic_key: str | None, cfg: dict[str, Any]) -> tuple[str, str]:
     """(원고 지침 3번 '재미', 뼈대). 설명 편은 config caption.story(동화|드라마) 말투의 이야기로."""
     if topic_key in STORY_TOPICS:
         return STYLES.get(str(cfg.get("story") or DEFAULT_STYLE), STYLES[DEFAULT_STYLE])
+    if topic_key in ACADEMIC_TOPICS:
+        return ACADEMIC, SKELETONS[topic_key]
     return PLAIN, SKELETONS.get(topic_key or "", "")
 
 
@@ -329,14 +361,22 @@ def template_slides(content: dict[str, Any], art: list[str | None] | None = None
                                   "where": s.get("where"),
                                   "parts": [x for x in s.get("parts") or [] if isinstance(x, dict) and x.get("head")][:3],
                                   "art": a}))
+        elif t == "equation":  # 학술 편 핵심 식
+            f = s.get("formula") or []
+            out.append(("story", {**c, "kind": "equation", "title": s.get("title", ""), "body": s.get("body"),
+                                  "formula": [str(x) for x in ([f] if isinstance(f, str) else f) if x][:2],
+                                  "terms": [x for x in s.get("terms") or [] if isinstance(x, dict) and x.get("sym")][:4],
+                                  "ref": s.get("ref"), "art": a}))
         elif t == "chat":
             out.append(("story", {**c, "kind": "chat", "title": s.get("title") or "", "narration": s.get("narration"),
                                   "messages": [x for x in s.get("messages") or [] if isinstance(x, dict) and x.get("text")][:8],
                                   "art": None}))
         elif t == "summary":
             out.append(("story", {**c, "kind": "summary", "title": s.get("title", ""),
-                                  "items": [str(x) for x in s.get("items") or []][:4], "try_it": s.get("try"),
-                                  "next": s.get("next"), "source": s.get("source"), "art": None}))
+                                  "items": [str(x) for x in s.get("items") or []][:4],
+                                  "try_it": re.sub(r"^\s*(더\s*읽을거리|직접\s*해\s*보기)\s*[:：·]\s*", "", s.get("try") or "") or None,
+                                  "next": s.get("next"), "source": s.get("source"), "art": None,
+                                  "try_label": "더 읽을거리" if content.get("style") == "학술" else None}))
         elif t == "stat":
             out.append(("story", {**c, "kind": "stat", "title": s.get("title", ""), "value": s.get("value", ""),
                                   "label": s.get("label"), "body": s.get("body"), "art": a, **bg}))
@@ -360,7 +400,7 @@ ART_PROMPT = """너는 인스타그램 카드뉴스 일러스트레이터다. �
   산 위에서 야호를 외치는 길치봇). 원리 설명 장은 사물 그림 위주로 두고 길치봇은 작게 곁들여도 된다.
 - 막장 드라마식 원고면 표정과 효과를 과장한다 (충격받아 눈이 커진 길치봇, 번개 모양 충격선, 눈물 방울, 등 돌린 그림자).
   의인화한 개념(카메라·라이다 등)은 기계 모양에 단순한 눈·표정만 붙이고, 사람 얼굴로 그리지 않는다.
-- 글자(<text>) 금지, 실존 로고·인물 얼굴 금지. 실존 로봇 제품이나 캐릭터 로봇의 모습을 따라 그리지 말고 일반적인 모양으로.
+{academic}- 글자(<text>) 금지, 실존 로고·인물 얼굴 금지. 실존 로봇 제품이나 캐릭터 로봇의 모습을 따라 그리지 말고 일반적인 모양으로.
 - 쓸 수 있는 태그: svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop.
 - 장 하나당 SVG 4,000자 이내.
 
@@ -422,6 +462,9 @@ DIAGRAM_PROMPT = """너는 과학 교과서 삽화가다. 아래 개념을 처�
 # 출력
 SVG 하나만 (설명·코드블록 없이)."""
 DIAGRAM_SIZE = (960, 640)
+ART_ACADEMIC = """- 이 원고는 학술 편이다: 길치봇·표정·장면·캐릭터를 그리지 않는다. 교과서 도식처럼 그 장 내용을 가리키는 추상 기하 그림만
+  (점군, 좌표축, 포즈 그래프의 노드·엣지, 격자 지도, 확률 분포 곡선·타원, 궤적과 오차). 얇고 정확한 선, 요소 6~14개.
+"""
 MOODS = {"drama": "막장 웹드라마처럼 과장되고 자극적으로", "fairy": "따뜻한 그림 동화처럼, 그래도 표정은 크게"}
 SCENE_SIZE = {"cover": (920, 640), "scene": (960, 960)}
 
@@ -532,7 +575,8 @@ def illustrate(content: dict[str, Any], cfg: dict[str, Any], theme: dict[str, st
                                                             "label", "choices", "left", "right", "steps", "draw")}
                             for i in small], ensure_ascii=False)
         try:
-            data = parse_json(call_claude(ART_PROMPT.format(h_cover=640, h_body=420, palette=palette, slides=brief), run))
+            data = parse_json(call_claude(ART_PROMPT.format(h_cover=640, h_body=420, palette=palette, slides=brief,
+                                                            academic=ART_ACADEMIC if content.get("style") == "학술" else ""), run))
             for i, a in zip(small, data.get("art") or [], strict=False):
                 art[i] = clean_svg(a) if isinstance(a, str) else None
         except Exception as e:  # noqa: BLE001
@@ -591,7 +635,9 @@ def make_topic(topic: str, cfg: dict[str, Any], out_dir: Path, design: str = "te
                topic_key: str | None = None) -> tuple[dict[str, Any], list[Path]]:
     """topic_key(tech·project 등)를 주면 원고의 'shots' 주소를 찍어 '실제 화면' 장으로 끼운다."""
     story, skeleton = story_for(topic_key, cfg)
-    content = research(topic, cfg, n_max=10 if topic_key in STORY_TOPICS else 8, skeleton=skeleton, story=story)
+    content = research(topic, cfg, n_max=10 if topic_key in STORY_TOPICS + ACADEMIC_TOPICS else 8, skeleton=skeleton, story=story)
+    if topic_key in ACADEMIC_TOPICS:
+        content["style"] = "학술"  # 카드 틀·그림이 학술 편으로 (요약의 '더 읽을거리', 도식 그림)
     (out_dir.parent / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
     if design == "free":
         return content, free_design(content, cfg, out_dir)
